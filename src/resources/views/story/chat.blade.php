@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Story Chat</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --text: #e8eaed;
+      --muted: #9aa0a6;
+      --user: #2b5278;
+      --assistant: #2a2f3a;
+      --accent: #8ab4f8;
+      --danger: #f28b82;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background: linear-gradient(180deg, #12141a, #0b0d11);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      padding: 12px 16px;
+      background: rgba(23, 26, 33, 0.92);
+      border-bottom: 1px solid #2a2f3a;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    header input, header select {
+      flex: 1;
+      min-width: 0;
+      background: #0f1115;
+      border: 1px solid #2a2f3a;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font: inherit;
+    }
+    header select { max-width: 140px; flex: 0 0 auto; }
+    header button, #composer button {
+      background: var(--accent);
+      color: #0b0d11;
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-weight: 700;
+    }
+    #hint {
+      width: 100%;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .bubble {
+      max-width: 96%;
+      padding: 12px 14px;
+      border-radius: 16px;
+      white-space: pre-wrap;
+      line-height: 1.65;
+      word-break: break-word;
+    }
+    .bubble.user {
+      align-self: flex-end;
+      background: var(--user);
+      max-width: 92%;
+    }
+    .bubble.assistant {
+      align-self: flex-start;
+      background: var(--assistant);
+    }
+    body.mode-writer .bubble.assistant {
+      max-width: 100%;
+      border-radius: 12px;
+      font-size: 15px;
+    }
+    .bubble.pending { color: var(--muted); font-style: italic; }
+    .bubble.error { color: var(--danger); }
+    #composer {
+      display: flex;
+      gap: 8px;
+      padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+      background: rgba(23, 26, 33, 0.96);
+      border-top: 1px solid #2a2f3a;
+      align-items: flex-end;
+    }
+    #composer textarea {
+      flex: 1;
+      resize: vertical;
+      min-height: 48px;
+      max-height: 40dvh;
+      background: #0f1115;
+      border: 1px solid #2a2f3a;
+      color: var(--text);
+      border-radius: 12px;
+      padding: 12px;
+      font: inherit;
+    }
+    body.mode-writer #composer textarea {
+      min-height: 110px;
+    }
+    .status {
+      padding: 0 16px 8px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <input id="token" type="password" placeholder="token" autocomplete="off" />
+    <select id="storySelect" aria-label="物語">
+      <option value="writer">writer（Tavo）</option>
+      <option value="demo">demo</option>
+    </select>
+    <input id="chatId" type="text" value="writer" placeholder="chat id" />
+    <button id="loadBtn" type="button">読込</button>
+    <div id="hint">writer: 入力は「次の一幕の執筆指示」。小説本文が返ります（長文可）。</div>
+  </header>
+  <div id="status" class="status">token を入れて読込</div>
+  <div id="messages"></div>
+  <form id="composer">
+    <textarea id="text" rows="4" placeholder="キャラ名・状況・動作の順（最初→最後）を指示"></textarea>
+    <button type="submit">送信</button>
+  </form>
+  <script>
+    const API_BASE = '/story';
+    const STORIES = {
+      writer: {
+        hint: 'writer: 入力は「次の一幕の執筆指示」。小説本文が返ります（長文可・生成に時間がかかります）。',
+        placeholder: 'キャラ名・状況・動作の順（最初→最後）を指示',
+        modeClass: 'mode-writer',
+      },
+      demo: {
+        hint: 'demo: 短い吹き出し用の動作確認チャット。',
+        placeholder: 'メッセージ',
+        modeClass: 'mode-demo',
+      },
+    };
+
+    const els = {
+      token: document.getElementById('token'),
+      storySelect: document.getElementById('storySelect'),
+      chatId: document.getElementById('chatId'),
+      loadBtn: document.getElementById('loadBtn'),
+      hint: document.getElementById('hint'),
+      status: document.getElementById('status'),
+      messages: document.getElementById('messages'),
+      composer: document.getElementById('composer'),
+      text: document.getElementById('text'),
+    };
+
+    const saved = JSON.parse(localStorage.getItem('storyChat') || '{}');
+    if (saved.token) els.token.value = saved.token;
+    if (saved.chatId) els.chatId.value = saved.chatId;
+    if (saved.storyId && STORIES[saved.storyId]) els.storySelect.value = saved.storyId;
+    else if (!saved.chatId) {
+      els.storySelect.value = 'writer';
+      els.chatId.value = 'writer';
+    }
+
+    let pollTimer = null;
+
+    function currentStoryId() {
+      const id = (els.chatId.value.trim() || els.storySelect.value || 'writer');
+      return id;
+    }
+
+    function applyStoryUi() {
+      const key = els.storySelect.value in STORIES ? els.storySelect.value : 'writer';
+      const conf = STORIES[key];
+      document.body.classList.remove('mode-writer', 'mode-demo');
+      document.body.classList.add(conf.modeClass);
+      els.hint.textContent = conf.hint;
+      els.text.placeholder = conf.placeholder;
+    }
+
+    function saveLocal() {
+      localStorage.setItem('storyChat', JSON.stringify({
+        token: els.token.value,
+        chatId: els.chatId.value,
+        storyId: els.storySelect.value,
+      }));
+    }
+
+    function authHeaders() {
+      return { 'Authorization': 'Bearer ' + els.token.value, 'Content-Type': 'application/json' };
+    }
+
+    function renderMessages(chat) {
+      els.messages.innerHTML = '';
+      for (const msg of (chat.messages || [])) {
+        const div = document.createElement('div');
+        div.className = 'bubble ' + msg.role;
+        if (msg.status === 'pending' || msg.status === 'running') {
+          div.classList.add('pending');
+          div.textContent = msg.text || '執筆中…（長文は数分かかることがあります）';
+        } else if (msg.status === 'error') {
+          div.classList.add('error');
+          div.textContent = msg.text || 'エラー';
+        } else {
+          div.textContent = msg.text || '';
+        }
+        els.messages.appendChild(div);
+      }
+      els.messages.scrollTop = els.messages.scrollHeight;
+    }
+
+    async function loadChat() {
+      saveLocal();
+      applyStoryUi();
+      const id = currentStoryId();
+      els.chatId.value = id;
+      const res = await fetch(API_BASE + '/api/chats/' + encodeURIComponent(id), { headers: authHeaders() });
+      if (res.status === 404) {
+        await fetch(API_BASE + '/api/chats', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ id, title: id, story_chat_id: id }),
+        });
+        return loadChat();
+      }
+      if (!res.ok) throw new Error('load failed: ' + res.status);
+      const data = await res.json();
+      renderMessages(data.chat);
+      const sid = data.chat.story_chat_id || id;
+      els.status.textContent = 'chat: ' + data.chat.id + ' / story: ' + sid;
+      const pending = (data.chat.messages || []).find(m => m.job_id && (m.status === 'pending' || m.status === 'running'));
+      if (pending) pollJob(pending.job_id);
+    }
+
+    async function pollJob(jobId) {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(async () => {
+        try {
+          const res = await fetch(API_BASE + '/api/jobs/' + encodeURIComponent(jobId), { headers: authHeaders() });
+          if (!res.ok) return;
+          const data = await res.json();
+          const st = data.job.status;
+          els.status.textContent = 'job: ' + st;
+          if (st === 'done' || st === 'error') {
+            clearInterval(pollTimer);
+            pollTimer = null;
+            await loadChat();
+          }
+        } catch (e) {}
+      }, 2500);
+    }
+
+    els.storySelect.addEventListener('change', () => {
+      els.chatId.value = els.storySelect.value;
+      applyStoryUi();
+      saveLocal();
+      if (els.token.value) loadChat().catch(e => els.status.textContent = String(e));
+    });
+
+    els.loadBtn.addEventListener('click', () => loadChat().catch(e => els.status.textContent = String(e)));
+    els.composer.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = els.text.value.trim();
+      if (!text) return;
+      saveLocal();
+      els.text.value = '';
+      els.status.textContent = '送信中…';
+      const id = currentStoryId();
+      els.chatId.value = id;
+      const res = await fetch(API_BASE + '/api/chats/' + encodeURIComponent(id) + '/messages', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ text }),
+      });
+      if (!res.ok) {
+        els.status.textContent = '送信失敗: ' + res.status;
+        return;
+      }
+      const data = await res.json();
+      renderMessages(data.chat);
+      pollJob(data.job.id);
+    });
+
+    applyStoryUi();
+    if (els.token.value) loadChat().catch(() => {});
+  </script>
+</body>
+</html>
