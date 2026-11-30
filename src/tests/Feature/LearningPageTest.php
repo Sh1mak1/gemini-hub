@@ -27,7 +27,7 @@ class LearningPageTest extends TestCase
             ->assertRedirect(route('debug.contact'));
     }
 
-    public function test_owner_can_open_learning_with_sample_questions(): void
+    public function test_owner_can_open_learning_with_genre_selection(): void
     {
         $owner = User::factory()->create([
             'role' => User::ROLE_OWNER,
@@ -38,10 +38,22 @@ class LearningPageTest extends TestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('Learning/Index')
-                ->where('set.id', 'laravel-samples')
-                ->where('set.size', 3)
-                ->has('questions', 3)
-                ->where('questions.0.id', 'laravel-eloquent-001')
+                ->has('genres', 4)
+                ->where('genres.0.id', 'laravel')
+                ->where('genres.0.available', true)
+                ->where('genres.0.size', 3)
+                ->where('genres.1.id', 'react')
+                ->where('genres.1.available', false)
+                ->where('genres.2.id', 'aws')
+                ->where('genres.2.available', false)
+                ->where('genres.3.id', 'all')
+                ->where('genres.3.available', true)
+                ->where('genres.3.size', 3)
+                ->has('questionsByGenre.laravel', 3)
+                ->has('questionsByGenre.react', 0)
+                ->has('questionsByGenre.aws', 0)
+                ->has('questionsByGenre.all', 3)
+                ->where('questionsByGenre.laravel.0.id', 'laravel-eloquent-001')
             );
     }
 }

@@ -32,25 +32,66 @@ function TagList({ tags }) {
     );
 }
 
-function Lobby({ set, onStart }) {
+function Lobby({ genres, selectedGenreId, onSelectGenre, onStart }) {
+    const selected = genres.find((genre) => genre.id === selectedGenreId);
+
     return (
         <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
-            <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
-                {set.domain}
-            </p>
-            <h2 className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-50">
-                {set.title}
+            <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-50">
+                ジャンルを選ぶ
             </h2>
-            <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                {set.note}
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                問題を始める前に、出題範囲を選択してください。
             </p>
+
+            <div
+                className="mt-6 grid gap-3 sm:grid-cols-2"
+                role="radiogroup"
+                aria-label="ジャンル"
+            >
+                {genres.map((genre) => {
+                    const isSelected = genre.id === selectedGenreId;
+                    const stateClass = isSelected
+                        ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500/30 dark:border-indigo-400 dark:bg-indigo-950/40'
+                        : 'border-slate-200 hover:border-indigo-300 dark:border-slate-700 dark:hover:border-indigo-500';
+
+                    return (
+                        <button
+                            key={genre.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            onClick={() => onSelectGenre(genre.id)}
+                            className={`rounded-xl border px-4 py-4 text-left transition ${stateClass}`}
+                        >
+                            <div className="flex items-start justify-between gap-3">
+                                <span className="text-base font-semibold text-slate-900 dark:text-slate-50">
+                                    {genre.label}
+                                </span>
+                                <span className="shrink-0 rounded-md bg-slate-900 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white dark:bg-slate-100 dark:text-slate-900">
+                                    {genre.size}問
+                                </span>
+                            </div>
+                            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                                {genre.note}
+                            </p>
+                            {!genre.available && (
+                                <p className="mt-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+                                    準備中
+                                </p>
+                            )}
+                        </button>
+                    );
+                })}
+            </div>
+
             <dl className="mt-6 grid grid-cols-2 gap-3 text-sm">
                 <div className="rounded-xl border border-slate-200 px-4 py-3 dark:border-slate-700">
                     <dt className="text-xs text-slate-500 dark:text-slate-400">
-                        設問数
+                        選択中
                     </dt>
-                    <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                        {set.size}
+                    <dd className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100">
+                        {selected?.label ?? '未選択'}
                     </dd>
                 </div>
                 <div className="rounded-xl border border-slate-200 px-4 py-3 dark:border-slate-700">
@@ -62,12 +103,14 @@ function Lobby({ set, onStart }) {
                     </dd>
                 </div>
             </dl>
+
             <button
                 type="button"
                 onClick={onStart}
-                className="mt-8 inline-flex w-full items-center justify-center rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900 sm:w-auto"
+                disabled={!selected?.available}
+                className="mt-8 inline-flex w-full items-center justify-center rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-slate-900 sm:w-auto"
             >
-                セットを開始する
+                {selected?.available ? 'セットを開始する' : '問題準備中'}
             </button>
         </section>
     );
@@ -91,6 +134,7 @@ function Quiz({
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                     問 {index + 1} / {total}
+                    {question.domain ? ` · ${question.domain}` : ''}
                 </p>
                 <TagList tags={question.tags} />
             </div>
@@ -190,7 +234,7 @@ function Quiz({
     );
 }
 
-function Result({ answers, questions, onRetry }) {
+function Result({ answers, questions, genreLabel, onRetry }) {
     const correctCount = answers.filter((item) => item.correct).length;
     const missTags = useMemo(() => {
         const counts = new Map();
@@ -212,7 +256,10 @@ function Result({ answers, questions, onRetry }) {
 
     return (
         <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
-            <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-50">
+            <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
+                {genreLabel}
+            </p>
+            <h2 className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-50">
                 結果
             </h2>
             <p className="mt-3 text-3xl font-bold tabular-nums text-indigo-600 dark:text-indigo-300">
@@ -250,23 +297,33 @@ function Result({ answers, questions, onRetry }) {
                 onClick={onRetry}
                 className="mt-8 inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
             >
-                もう一度解く
+                ジャンル選択に戻る
             </button>
         </section>
     );
 }
 
-export default function Index({ set, questions }) {
+export default function Index({ genres, questionsByGenre }) {
+    const defaultGenreId =
+        genres.find((genre) => genre.id === 'laravel' && genre.available)?.id ??
+        genres.find((genre) => genre.available)?.id ??
+        genres[0]?.id ??
+        null;
+
     const [phase, setPhase] = useState(PHASE.lobby);
+    const [selectedGenreId, setSelectedGenreId] = useState(defaultGenreId);
+    const [activeQuestions, setActiveQuestions] = useState([]);
     const [index, setIndex] = useState(0);
     const [selected, setSelected] = useState(null);
     const [revealed, setRevealed] = useState(false);
     const [answers, setAnswers] = useState([]);
 
-    const question = questions[index];
+    const selectedGenre = genres.find((genre) => genre.id === selectedGenreId);
+    const question = activeQuestions[index];
 
     const resetQuiz = () => {
         setPhase(PHASE.lobby);
+        setActiveQuestions([]);
         setIndex(0);
         setSelected(null);
         setRevealed(false);
@@ -274,6 +331,16 @@ export default function Index({ set, questions }) {
     };
 
     const startQuiz = () => {
+        if (!selectedGenreId || !selectedGenre?.available) {
+            return;
+        }
+
+        const nextQuestions = questionsByGenre[selectedGenreId] ?? [];
+        if (!nextQuestions.length) {
+            return;
+        }
+
+        setActiveQuestions(nextQuestions);
         setPhase(PHASE.quiz);
         setIndex(0);
         setSelected(null);
@@ -298,7 +365,7 @@ export default function Index({ set, questions }) {
     };
 
     const goNext = () => {
-        if (index + 1 >= questions.length) {
+        if (index + 1 >= activeQuestions.length) {
             setPhase(PHASE.result);
             return;
         }
@@ -323,14 +390,19 @@ export default function Index({ set, questions }) {
                     <AppSectionTabs activeTab="learning" />
 
                     {phase === PHASE.lobby && (
-                        <Lobby set={set} onStart={startQuiz} />
+                        <Lobby
+                            genres={genres}
+                            selectedGenreId={selectedGenreId}
+                            onSelectGenre={setSelectedGenreId}
+                            onStart={startQuiz}
+                        />
                     )}
 
                     {phase === PHASE.quiz && question && (
                         <Quiz
                             question={question}
                             index={index}
-                            total={questions.length}
+                            total={activeQuestions.length}
                             selected={selected}
                             revealed={revealed}
                             onSelect={setSelected}
@@ -342,7 +414,8 @@ export default function Index({ set, questions }) {
                     {phase === PHASE.result && (
                         <Result
                             answers={answers}
-                            questions={questions}
+                            questions={activeQuestions}
+                            genreLabel={selectedGenre?.label ?? ''}
                             onRetry={resetQuiz}
                         />
                     )}
