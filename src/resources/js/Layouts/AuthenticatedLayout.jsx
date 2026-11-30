@@ -16,6 +16,7 @@ export default function AuthenticatedLayout({ header, children }) {
         ]
         : [
             { href: route('tasks.index'), label: 'タスク', active: route().current('tasks.*') },
+            { href: route('learning.index'), label: '学習', active: route().current('learning.*') },
             { href: route('story.ui'), label: 'Story', active: false, external: true },
             { href: route('debug.logs'), label: 'ログ', active: route().current('debug.logs') },
             { href: route('debug.database'), label: 'DB', active: route().current('debug.database') },

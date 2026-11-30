@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ContactGameController;
 use App\Http\Controllers\DebugController;
+use App\Http\Controllers\LearningController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TourismTestController;
@@ -42,6 +43,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->whereIn('source', ['ai', 'fallback'])
             ->whereNumber('id')
             ->name('tasks.complete');
+
+        Route::get('/learning', [LearningController::class, 'index'])->name('learning.index');
 
         Route::get('/debug/logs', [DebugController::class, 'logs'])->name('debug.logs');
         Route::get('/debug/logs/entries', [DebugController::class, 'logEntries'])->name('debug.logs.entries');

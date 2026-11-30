@@ -259,6 +259,7 @@
   </div>
   <nav id="hubMenu" class="hub-menu" aria-label="アプリメニュー">
     <a href="{{ route('tasks.index') }}">タスク</a>
+    <a href="{{ route('learning.index') }}">学習</a>
     <a href="{{ route('story.ui') }}" class="current" aria-current="page">Story</a>
     <a href="{{ route('debug.logs') }}">ログ</a>
     <a href="{{ route('debug.database') }}">DB</a>

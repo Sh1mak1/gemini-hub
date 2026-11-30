@@ -7,6 +7,11 @@ const TABS = [
         href: () => route('tasks.index'),
     },
     {
+        key: 'learning',
+        label: '学習',
+        href: () => route('learning.index'),
+    },
+    {
         key: 'story',
         label: 'Story',
         href: () => route('story.ui'),
@@ -52,7 +57,7 @@ export default function AppSectionTabs({ activeTab }) {
             aria-label="表示切り替え"
             className="rounded-2xl border border-slate-200/80 bg-white p-1 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:shadow-slate-950/40"
         >
-            <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-6" role="tablist">
+            <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-7" role="tablist">
                 {tabs.map((tab) => {
                     const isActive = tab.key === activeTab;
                     const href = tab.href();
