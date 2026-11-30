@@ -1,7 +1,15 @@
-import AppSectionTabs from '@/Components/AppSectionTabs';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head } from '@inertiajs/react';
-import { useMemo, useState } from 'react';
+import {
+    clearSession,
+    formatSavedAt,
+    loadQuestionPack,
+    loadSession,
+    registerLearningServiceWorker,
+    saveQuestionPack,
+    saveSession,
+} from '@/learning/offline';
+import { Head, Link } from '@inertiajs/react';
+import { useEffect, useMemo, useState } from 'react';
 
 const PHASE = {
     lobby: 'lobby',
@@ -11,6 +19,25 @@ const PHASE = {
 
 function choiceLetter(id) {
     return String(id || '').toUpperCase();
+}
+
+function useOnline() {
+    const [online, setOnline] = useState(
+        typeof navigator === 'undefined' ? true : navigator.onLine,
+    );
+
+    useEffect(() => {
+        const on = () => setOnline(true);
+        const off = () => setOnline(false);
+        window.addEventListener('online', on);
+        window.addEventListener('offline', off);
+        return () => {
+            window.removeEventListener('online', on);
+            window.removeEventListener('offline', off);
+        };
+    }, []);
+
+    return online;
 }
 
 function TagList({ tags }) {
@@ -23,7 +50,7 @@ function TagList({ tags }) {
             {tags.map((tag) => (
                 <span
                     key={tag}
-                    className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                    className="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                 >
                     {tag}
                 </span>
@@ -32,20 +59,58 @@ function TagList({ tags }) {
     );
 }
 
-function Lobby({ genres, selectedGenreId, onSelectGenre, onStart }) {
+function StatusPill({ online, savedAt }) {
+    return (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span
+                className={`inline-flex items-center rounded-full px-2.5 py-1 font-semibold ${
+                    online
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
+                        : 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-100'
+                }`}
+            >
+                {online ? 'オンライン' : 'オフライン'}
+            </span>
+            {savedAt && (
+                <span className="text-slate-500 dark:text-slate-400">
+                    端末キャッシュ {formatSavedAt(savedAt)}
+                </span>
+            )}
+        </div>
+    );
+}
+
+function Lobby({
+    genres,
+    selectedGenreId,
+    onSelectGenre,
+    onStart,
+    onResume,
+    canResume,
+    online,
+    savedAt,
+}) {
     const selected = genres.find((genre) => genre.id === selectedGenreId);
 
     return (
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
-            <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-50">
-                ジャンルを選ぶ
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                問題を始める前に、出題範囲を選択してください。
-            </p>
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+            <div className="flex items-start justify-between gap-3">
+                <div>
+                    <h2 className="text-xl font-bold text-slate-900 dark:text-slate-50 sm:text-2xl">
+                        ジャンルを選ぶ
+                    </h2>
+                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                        通勤中でも、一度読み込めば端末内で解けます。
+                    </p>
+                </div>
+            </div>
+
+            <div className="mt-4">
+                <StatusPill online={online} savedAt={savedAt} />
+            </div>
 
             <div
-                className="mt-6 grid gap-3 sm:grid-cols-2"
+                className="mt-5 grid grid-cols-1 gap-3"
                 role="radiogroup"
                 aria-label="ジャンル"
             >
@@ -53,7 +118,7 @@ function Lobby({ genres, selectedGenreId, onSelectGenre, onStart }) {
                     const isSelected = genre.id === selectedGenreId;
                     const stateClass = isSelected
                         ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500/30 dark:border-indigo-400 dark:bg-indigo-950/40'
-                        : 'border-slate-200 hover:border-indigo-300 dark:border-slate-700 dark:hover:border-indigo-500';
+                        : 'border-slate-200 active:bg-slate-50 dark:border-slate-700 dark:active:bg-slate-800';
 
                     return (
                         <button
@@ -62,13 +127,13 @@ function Lobby({ genres, selectedGenreId, onSelectGenre, onStart }) {
                             role="radio"
                             aria-checked={isSelected}
                             onClick={() => onSelectGenre(genre.id)}
-                            className={`rounded-xl border px-4 py-4 text-left transition ${stateClass}`}
+                            className={`min-h-16 rounded-2xl border px-4 py-4 text-left transition ${stateClass}`}
                         >
                             <div className="flex items-start justify-between gap-3">
                                 <span className="text-base font-semibold text-slate-900 dark:text-slate-50">
                                     {genre.label}
                                 </span>
-                                <span className="shrink-0 rounded-md bg-slate-900 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white dark:bg-slate-100 dark:text-slate-900">
+                                <span className="shrink-0 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-semibold tabular-nums text-white dark:bg-slate-100 dark:text-slate-900">
                                     {genre.size}問
                                 </span>
                             </div>
@@ -85,33 +150,25 @@ function Lobby({ genres, selectedGenreId, onSelectGenre, onStart }) {
                 })}
             </div>
 
-            <dl className="mt-6 grid grid-cols-2 gap-3 text-sm">
-                <div className="rounded-xl border border-slate-200 px-4 py-3 dark:border-slate-700">
-                    <dt className="text-xs text-slate-500 dark:text-slate-400">
-                        選択中
-                    </dt>
-                    <dd className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100">
-                        {selected?.label ?? '未選択'}
-                    </dd>
-                </div>
-                <div className="rounded-xl border border-slate-200 px-4 py-3 dark:border-slate-700">
-                    <dt className="text-xs text-slate-500 dark:text-slate-400">
-                        形式
-                    </dt>
-                    <dd className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100">
-                        4択
-                    </dd>
-                </div>
-            </dl>
-
-            <button
-                type="button"
-                onClick={onStart}
-                disabled={!selected?.available}
-                className="mt-8 inline-flex w-full items-center justify-center rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-slate-900 sm:w-auto"
-            >
-                {selected?.available ? 'セットを開始する' : '問題準備中'}
-            </button>
+            <div className="mt-6 space-y-3">
+                {canResume && (
+                    <button
+                        type="button"
+                        onClick={onResume}
+                        className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl border border-indigo-300 bg-white px-4 py-3 text-sm font-semibold text-indigo-700 transition active:bg-indigo-50 dark:border-indigo-700 dark:bg-slate-950 dark:text-indigo-200"
+                    >
+                        続きから再開
+                    </button>
+                )}
+                <button
+                    type="button"
+                    onClick={onStart}
+                    disabled={!selected?.available}
+                    className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                    {selected?.available ? 'セットを開始する' : '問題準備中'}
+                </button>
+            </div>
         </section>
     );
 }
@@ -128,95 +185,109 @@ function Quiz({
 }) {
     const isLast = index + 1 >= total;
     const correct = selected === question.answer;
+    const progress = Math.round(((index + (revealed ? 1 : 0)) / total) * 100);
 
     return (
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    問 {index + 1} / {total}
-                    {question.domain ? ` · ${question.domain}` : ''}
-                </p>
-                <TagList tags={question.tags} />
-            </div>
-
-            <h2 className="mt-4 text-lg font-semibold leading-relaxed text-slate-900 dark:text-slate-50 sm:text-xl">
-                {question.question}
-            </h2>
-
-            {question.code && (
-                <pre className="mt-4 overflow-x-auto rounded-xl bg-slate-950 p-4 text-xs leading-relaxed text-slate-100">
-                    <code>{question.code}</code>
-                </pre>
-            )}
-
-            <div className="mt-6 space-y-3" role="radiogroup" aria-label="選択肢">
-                {question.choices.map((choice) => {
-                    const isSelected = selected === choice.id;
-                    const isAnswer = choice.id === question.answer;
-                    let stateClass =
-                        'border-slate-200 hover:border-indigo-300 dark:border-slate-700 dark:hover:border-indigo-500';
-
-                    if (revealed && isAnswer) {
-                        stateClass =
-                            'border-emerald-500 bg-emerald-50 dark:border-emerald-400 dark:bg-emerald-950/40';
-                    } else if (revealed && isSelected && !isAnswer) {
-                        stateClass =
-                            'border-rose-400 bg-rose-50 dark:border-rose-400 dark:bg-rose-950/40';
-                    } else if (!revealed && isSelected) {
-                        stateClass =
-                            'border-indigo-500 bg-indigo-50 dark:border-indigo-400 dark:bg-indigo-950/40';
-                    }
-
-                    return (
-                        <button
-                            key={choice.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={isSelected}
-                            disabled={revealed}
-                            onClick={() => onSelect(choice.id)}
-                            className={`flex w-full items-start gap-3 rounded-xl border px-4 py-3 text-left transition disabled:cursor-default ${stateClass}`}
-                        >
-                            <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white dark:bg-slate-100 dark:text-slate-900">
-                                {choiceLetter(choice.id)}
-                            </span>
-                            <span className="text-sm leading-relaxed text-slate-800 dark:text-slate-100">
-                                {choice.text}
-                            </span>
-                        </button>
-                    );
-                })}
-            </div>
-
-            {revealed && (
-                <div
-                    className={`mt-6 rounded-xl border px-4 py-3 text-sm leading-relaxed ${
-                        correct
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-100'
-                            : 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-100'
-                    }`}
-                >
-                    <p className="font-semibold">
-                        {correct ? '正解' : '不正解'}
-                    </p>
-                    <p className="mt-2 text-slate-700 dark:text-slate-200">
-                        {question.explanation}
-                    </p>
-                    {!correct && question.wrong_reasons?.[selected] && (
-                        <p className="mt-2 text-slate-600 dark:text-slate-300">
-                            選択した答えについて: {question.wrong_reasons[selected]}
-                        </p>
-                    )}
+        <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-3 text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <span>
+                        問 {index + 1} / {total}
+                        {question.domain ? ` · ${question.domain}` : ''}
+                    </span>
+                    <span className="tabular-nums">{progress}%</span>
                 </div>
-            )}
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div
+                        className="h-full rounded-full bg-indigo-600 transition-all"
+                        style={{ width: `${Math.max(progress, 6)}%` }}
+                    />
+                </div>
+            </div>
 
-            <div className="mt-8 flex flex-wrap gap-3">
+            <div className="space-y-4 p-4 sm:p-8">
+                <TagList tags={question.tags} />
+
+                <h2 className="text-base font-semibold leading-relaxed text-slate-900 dark:text-slate-50 sm:text-xl">
+                    {question.question}
+                </h2>
+
+                {question.code && (
+                    <pre className="max-w-full overflow-x-auto rounded-xl bg-slate-950 p-3 text-[11px] leading-relaxed text-slate-100 sm:p-4 sm:text-xs">
+                        <code>{question.code}</code>
+                    </pre>
+                )}
+
+                <div className="space-y-3" role="radiogroup" aria-label="選択肢">
+                    {question.choices.map((choice) => {
+                        const isSelected = selected === choice.id;
+                        const isAnswer = choice.id === question.answer;
+                        let stateClass =
+                            'border-slate-200 active:bg-slate-50 dark:border-slate-700 dark:active:bg-slate-800';
+
+                        if (revealed && isAnswer) {
+                            stateClass =
+                                'border-emerald-500 bg-emerald-50 dark:border-emerald-400 dark:bg-emerald-950/40';
+                        } else if (revealed && isSelected && !isAnswer) {
+                            stateClass =
+                                'border-rose-400 bg-rose-50 dark:border-rose-400 dark:bg-rose-950/40';
+                        } else if (!revealed && isSelected) {
+                            stateClass =
+                                'border-indigo-500 bg-indigo-50 dark:border-indigo-400 dark:bg-indigo-950/40';
+                        }
+
+                        return (
+                            <button
+                                key={choice.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={isSelected}
+                                disabled={revealed}
+                                onClick={() => onSelect(choice.id)}
+                                className={`flex min-h-14 w-full items-start gap-3 rounded-2xl border px-4 py-3.5 text-left transition disabled:cursor-default ${stateClass}`}
+                            >
+                                <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white dark:bg-slate-100 dark:text-slate-900">
+                                    {choiceLetter(choice.id)}
+                                </span>
+                                <span className="text-sm leading-relaxed text-slate-800 dark:text-slate-100 sm:text-[15px]">
+                                    {choice.text}
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+
+                {revealed && (
+                    <div
+                        className={`rounded-2xl border px-4 py-3 text-sm leading-relaxed ${
+                            correct
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-100'
+                                : 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-100'
+                        }`}
+                    >
+                        <p className="font-semibold">
+                            {correct ? '正解' : '不正解'}
+                        </p>
+                        <p className="mt-2 text-slate-700 dark:text-slate-200">
+                            {question.explanation}
+                        </p>
+                        {!correct && question.wrong_reasons?.[selected] && (
+                            <p className="mt-2 text-slate-600 dark:text-slate-300">
+                                選択した答えについて:{' '}
+                                {question.wrong_reasons[selected]}
+                            </p>
+                        )}
+                    </div>
+                )}
+            </div>
+
+            <div className="sticky bottom-0 border-t border-slate-200 bg-white/95 p-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 pb-[max(1rem,env(safe-area-inset-bottom))]">
                 {!revealed ? (
                     <button
                         type="button"
                         onClick={onConfirm}
                         disabled={!selected}
-                        className="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         回答する
                     </button>
@@ -224,7 +295,7 @@ function Quiz({
                     <button
                         type="button"
                         onClick={onNext}
-                        className="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
+                        className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700"
                     >
                         {isLast ? '結果を見る' : '次の問題へ'}
                     </button>
@@ -234,7 +305,7 @@ function Quiz({
     );
 }
 
-function Result({ answers, questions, genreLabel, onRetry }) {
+function Result({ answers, questions, genreLabel, onRetry, online }) {
     const correctCount = answers.filter((item) => item.correct).length;
     const missTags = useMemo(() => {
         const counts = new Map();
@@ -255,7 +326,7 @@ function Result({ answers, questions, genreLabel, onRetry }) {
     }, [answers, questions]);
 
     return (
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
             <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
                 {genreLabel}
             </p>
@@ -289,13 +360,15 @@ function Result({ answers, questions, genreLabel, onRetry }) {
             )}
 
             <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-                回答ログのサーバ保存、弱点に基づく再出題、エビングハウス曲線による間隔反復は次フェーズで実装します。
+                {online
+                    ? '回答ログのサーバ保存と間隔反復は次フェーズです。今回の結果は端末にも残していません。'
+                    : 'オフラインのため結果はサーバへ送っていません。通信回復後に学習ページを開き直すと、最新問題を再取得できます。'}
             </div>
 
             <button
                 type="button"
                 onClick={onRetry}
-                className="mt-8 inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
+                className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700"
             >
                 ジャンル選択に戻る
             </button>
@@ -303,7 +376,48 @@ function Result({ answers, questions, genreLabel, onRetry }) {
     );
 }
 
-export default function Index({ genres, questionsByGenre }) {
+function pickPack(serverGenres, serverQuestionsByGenre) {
+    const hasServerQuestions = Object.values(serverQuestionsByGenre || {}).some(
+        (list) => Array.isArray(list) && list.length > 0,
+    );
+
+    if (hasServerQuestions) {
+        return {
+            genres: serverGenres,
+            questionsByGenre: serverQuestionsByGenre,
+            fromCache: false,
+        };
+    }
+
+    const cached = loadQuestionPack();
+    if (cached) {
+        return {
+            genres: cached.genres,
+            questionsByGenre: cached.questionsByGenre,
+            savedAt: cached.savedAt,
+            fromCache: true,
+        };
+    }
+
+    return {
+        genres: serverGenres,
+        questionsByGenre: serverQuestionsByGenre,
+        fromCache: false,
+    };
+}
+
+export default function Index({ genres: serverGenres, questionsByGenre: serverQuestionsByGenre }) {
+    const online = useOnline();
+    const initialPack = useMemo(
+        () => pickPack(serverGenres, serverQuestionsByGenre),
+        [serverGenres, serverQuestionsByGenre],
+    );
+
+    const [genres] = useState(initialPack.genres);
+    const [questionsByGenre] = useState(initialPack.questionsByGenre);
+    const [savedAt, setSavedAt] = useState(initialPack.savedAt ?? null);
+    const [sessionAvailable, setSessionAvailable] = useState(false);
+
     const defaultGenreId =
         genres.find((genre) => genre.id === 'laravel' && genre.available)?.id ??
         genres.find((genre) => genre.available)?.id ??
@@ -321,7 +435,61 @@ export default function Index({ genres, questionsByGenre }) {
     const selectedGenre = genres.find((genre) => genre.id === selectedGenreId);
     const question = activeQuestions[index];
 
+    useEffect(() => {
+        registerLearningServiceWorker();
+
+        const hasServerQuestions = Object.values(serverQuestionsByGenre || {}).some(
+            (list) => Array.isArray(list) && list.length > 0,
+        );
+        if (hasServerQuestions) {
+            const nextSavedAt = saveQuestionPack(
+                serverGenres,
+                serverQuestionsByGenre,
+            );
+            if (nextSavedAt) {
+                setSavedAt(nextSavedAt);
+            }
+        }
+
+        const session = loadSession();
+        setSessionAvailable(
+            Boolean(
+                session &&
+                    session.phase &&
+                    session.phase !== PHASE.lobby &&
+                    Array.isArray(session.activeQuestions) &&
+                    session.activeQuestions.length > 0,
+            ),
+        );
+    }, [serverGenres, serverQuestionsByGenre]);
+
+    useEffect(() => {
+        if (phase === PHASE.lobby) {
+            return;
+        }
+
+        saveSession({
+            phase,
+            selectedGenreId,
+            activeQuestions,
+            index,
+            selected,
+            revealed,
+            answers,
+        });
+    }, [
+        phase,
+        selectedGenreId,
+        activeQuestions,
+        index,
+        selected,
+        revealed,
+        answers,
+    ]);
+
     const resetQuiz = () => {
+        clearSession();
+        setSessionAvailable(false);
         setPhase(PHASE.lobby);
         setActiveQuestions([]);
         setIndex(0);
@@ -346,6 +514,23 @@ export default function Index({ genres, questionsByGenre }) {
         setSelected(null);
         setRevealed(false);
         setAnswers([]);
+        setSessionAvailable(true);
+    };
+
+    const resumeQuiz = () => {
+        const session = loadSession();
+        if (!session?.activeQuestions?.length) {
+            setSessionAvailable(false);
+            return;
+        }
+
+        setSelectedGenreId(session.selectedGenreId ?? defaultGenreId);
+        setActiveQuestions(session.activeQuestions);
+        setIndex(session.index ?? 0);
+        setSelected(session.selected ?? null);
+        setRevealed(Boolean(session.revealed));
+        setAnswers(session.answers ?? []);
+        setPhase(session.phase === PHASE.result ? PHASE.result : PHASE.quiz);
     };
 
     const confirmAnswer = () => {
@@ -376,18 +561,32 @@ export default function Index({ genres, questionsByGenre }) {
     };
 
     return (
-        <AuthenticatedLayout
-            header={
-                <h2 className="text-xl font-semibold leading-tight text-slate-800 dark:text-slate-100">
-                    学習
-                </h2>
-            }
-        >
-            <Head title="学習" />
+        <AuthenticatedLayout>
+            <Head title="学習">
+                <meta
+                    name="viewport"
+                    content="width=device-width, initial-scale=1, viewport-fit=cover"
+                />
+            </Head>
 
-            <div className="py-6 sm:py-8">
-                <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 sm:px-6 lg:px-8">
-                    <AppSectionTabs activeTab="learning" />
+            <div className="pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-4 sm:py-8">
+                <div className="mx-auto flex max-w-xl flex-col gap-4 px-3 sm:max-w-3xl sm:px-6 lg:px-8">
+                    <div className="flex items-center justify-between gap-3 px-1">
+                        <div>
+                            <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
+                                Learning
+                            </p>
+                            <h1 className="text-lg font-bold text-slate-900 dark:text-slate-50">
+                                学習
+                            </h1>
+                        </div>
+                        <Link
+                            href={route('tasks.index')}
+                            className="inline-flex min-h-10 items-center rounded-xl border border-slate-200 px-3 text-sm font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                        >
+                            タスクへ
+                        </Link>
+                    </div>
 
                     {phase === PHASE.lobby && (
                         <Lobby
@@ -395,6 +594,10 @@ export default function Index({ genres, questionsByGenre }) {
                             selectedGenreId={selectedGenreId}
                             onSelectGenre={setSelectedGenreId}
                             onStart={startQuiz}
+                            onResume={resumeQuiz}
+                            canResume={sessionAvailable}
+                            online={online}
+                            savedAt={savedAt}
                         />
                     )}
 
@@ -417,6 +620,7 @@ export default function Index({ genres, questionsByGenre }) {
                             questions={activeQuestions}
                             genreLabel={selectedGenre?.label ?? ''}
                             onRetry={resetQuiz}
+                            online={online}
                         />
                     )}
                 </div>
