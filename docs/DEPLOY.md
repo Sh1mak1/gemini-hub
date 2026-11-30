@@ -345,4 +345,41 @@ docker compose exec app tail -20 storage/logs/operations-$(date -u +%Y-%m-%d).lo
 
 ---
 
-*最終更新: 2026-06-08（gemini-hub 個人運用ベース）*
+---
+
+## 13. Story キュー（`/story`）
+
+iPhone 向け物語チャット UI + ジョブキュー。iMac 上の `agy` ワーカーが借り鯖をポーリングする。
+
+### 初回デプロイで追加する `.env`（本番 `src/.env`）
+
+```
+STORY_AUTH_TOKEN=<iphone-ui-bearer-token>
+STORY_WORKER_TOKEN=<imac-worker-token>
+```
+
+追加後は必ず `config:cache`（`deploy-production.sh` でも走る）。
+
+### 反映に必要なもの
+
+| 変更 | git pull | migrate | npm build | config:cache | route:cache |
+|------|:--------:|:-------:|:---------:|:------------:|:-----------:|
+| Story 初回（テーブル + routes + config） | ✅ | ✅ | — | ✅ | ✅ |
+| Story PHP / Blade のみ | ✅ | — | — | — | —（route 変更時は ✅） |
+
+フロントの Vite ビルドは不要（Blade の静的 HTML）。
+
+### 動作確認
+
+```bash
+curl -s https://gemini-hub.duckdns.org/story | head
+curl -s -o /dev/null -w '%{http_code}\n' \
+  -H "Authorization: Bearer $STORY_AUTH_TOKEN" \
+  https://gemini-hub.duckdns.org/story/api/chats
+```
+
+iMac: `story-worker/.env` で `STORY_API_BASE=https://gemini-hub.duckdns.org/story` と同一 `STORY_WORKER_TOKEN` を設定して `./worker.sh`。
+
+---
+
+*最終更新: 2026-11-30（Story キュー追加）*

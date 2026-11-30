@@ -101,6 +101,7 @@ git commit → git push origin main → GitHub Actions → scripts/deploy-produc
 | Gemini | `src/app/Services/Gemini/GeminiClient.php`, `TaskExtractionService.php` |
 | Fallback | `src/app/Models/FallbackTask.php`, `TaskPersistenceService.php` |
 | Drafts | `src/app/Http/Controllers/Api/DraftsController.php` |
+| Story | `src/routes/story.php`, `StoryChatController`, `StoryWorkerController`, `resources/views/story/chat.blade.php` |
 | Web UI | `src/resources/js/Pages/Tasks/Index.jsx`, `TaskController.php` |
 | デバッグ | `src/app/Http/Controllers/DebugController.php`, `OperationLogger.php` |
 | 時刻表示 | `src/app/Support/DisplayTime.php`（UTC → JST） |
@@ -118,6 +119,9 @@ git commit → git push origin main → GitHub Actions → scripts/deploy-produc
 | PATCH | `/tasks/{task}/complete` | Laravel セッション |
 | GET | `/debug/logs`, `/debug/database` | Laravel セッション |
 | GET | `/up` | なし（ヘルスチェック） |
+| GET | `/story` | なし（UI） |
+| GET/POST | `/story/api/chats`, `/story/api/chats/{id}/messages`, `/story/api/jobs/{id}` | `STORY_AUTH_TOKEN` |
+| POST | `/story/api/worker/claim`, `/story/api/worker/jobs/{id}/complete` | `STORY_WORKER_TOKEN` |
 
 ---
 
