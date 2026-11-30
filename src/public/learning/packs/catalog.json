@@ -1,0 +1,33 @@
+{
+  "version": "1",
+  "genres": [
+    {
+      "id": "laravel",
+      "label": "Laravel",
+      "note": "Laravel の問題セットです。",
+      "size": 3,
+      "available": true
+    },
+    {
+      "id": "react",
+      "label": "React",
+      "note": "React の問題セットです。 現在は問題準備中です。",
+      "size": 0,
+      "available": false
+    },
+    {
+      "id": "aws",
+      "label": "AWS",
+      "note": "AWS の問題セットです。 現在は問題準備中です。",
+      "size": 0,
+      "available": false
+    },
+    {
+      "id": "all",
+      "label": "オールジャンル",
+      "note": "Laravel / React / AWS をまとめて出題します。",
+      "size": 3,
+      "available": true
+    }
+  ]
+}

@@ -2,79 +2,90 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Support\Facades\File;
+use App\Models\LearningAttempt;
+use App\Models\LearningAttemptAnswer;
+use App\Services\Learning\LearningQuestionBank;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
-use RuntimeException;
 
 class LearningController extends Controller
 {
-    private const DOMAINS = ['laravel', 'react', 'aws'];
-
-    public function index(): Response
+    public function index(LearningQuestionBank $bank): Response
     {
-        $byDomain = [];
-        foreach (self::DOMAINS as $domain) {
-            $byDomain[$domain] = $this->loadQuestions($domain);
-        }
-
-        $allQuestions = array_values(array_merge(
-            $byDomain['laravel'],
-            $byDomain['react'],
-            $byDomain['aws'],
-        ));
-
-        $genres = [
-            $this->genre('laravel', 'Laravel', 'Laravel の問題セットです。', $byDomain['laravel']),
-            $this->genre('react', 'React', 'React の問題セットです。', $byDomain['react']),
-            $this->genre('aws', 'AWS', 'AWS の問題セットです。', $byDomain['aws']),
-            $this->genre('all', 'オールジャンル', 'Laravel / React / AWS をまとめて出題します。', $allQuestions),
-        ];
-
         return Inertia::render('Learning/Index', [
-            'genres' => $genres,
-            'questionsByGenre' => [
-                'laravel' => $byDomain['laravel'],
-                'react' => $byDomain['react'],
-                'aws' => $byDomain['aws'],
-                'all' => $allQuestions,
-            ],
+            'genres' => $bank->genres(),
+            'questionsByGenre' => $bank->questionsByGenre(),
+            'packVersion' => $bank->version(),
         ]);
     }
 
-    /**
-     * @param  list<array<string, mixed>>  $questions
-     * @return array{id: string, label: string, note: string, size: int, available: bool}
-     */
-    private function genre(string $id, string $label, string $note, array $questions): array
+    public function storeAttempt(Request $request): JsonResponse
     {
-        $size = count($questions);
+        $data = $request->validate([
+            'client_uuid' => ['required', 'uuid'],
+            'genre' => ['required', 'string', Rule::in(['laravel', 'react', 'aws', 'all'])],
+            'started_at' => ['nullable', 'date'],
+            'finished_at' => ['nullable', 'date'],
+            'answers' => ['required', 'array', 'min:1'],
+            'answers.*.question_id' => ['required', 'string', 'max:120'],
+            'answers.*.choice_id' => ['required', 'string', 'max:8'],
+            'answers.*.is_correct' => ['required', 'boolean'],
+            'answers.*.tags' => ['nullable', 'array'],
+            'answers.*.tags.*' => ['string', 'max:64'],
+            'answers.*.answered_at' => ['nullable', 'date'],
+        ]);
 
-        return [
-            'id' => $id,
-            'label' => $label,
-            'note' => $size > 0
-                ? $note
-                : $note.' 現在は問題準備中です。',
-            'size' => $size,
-            'available' => $size > 0,
-        ];
-    }
+        $userId = $request->user()->id;
 
-    /**
-     * @return list<array<string, mixed>>
-     */
-    private function loadQuestions(string $domain): array
-    {
-        $path = resource_path("learning/{$domain}-samples.json");
+        $existing = LearningAttempt::query()
+            ->where('client_uuid', $data['client_uuid'])
+            ->where('user_id', $userId)
+            ->first();
 
-        if (! File::exists($path)) {
-            throw new RuntimeException("Learning sample questions are missing for [{$domain}].");
+        if ($existing) {
+            return response()->json([
+                'ok' => true,
+                'id' => $existing->id,
+                'deduped' => true,
+            ]);
         }
 
-        /** @var list<array<string, mixed>> $questions */
-        $questions = json_decode(File::get($path), true, 512, JSON_THROW_ON_ERROR);
+        $correctCount = collect($data['answers'])->where('is_correct', true)->count();
 
-        return $questions;
+        $attempt = DB::transaction(function () use ($data, $userId, $correctCount) {
+            $attempt = LearningAttempt::query()->create([
+                'user_id' => $userId,
+                'client_uuid' => $data['client_uuid'],
+                'genre' => $data['genre'],
+                'correct_count' => $correctCount,
+                'total_count' => count($data['answers']),
+                'started_at' => $data['started_at'] ?? null,
+                'finished_at' => $data['finished_at'] ?? now(),
+            ]);
+
+            foreach (array_values($data['answers']) as $index => $answer) {
+                LearningAttemptAnswer::query()->create([
+                    'learning_attempt_id' => $attempt->id,
+                    'question_id' => $answer['question_id'],
+                    'choice_id' => $answer['choice_id'],
+                    'is_correct' => $answer['is_correct'],
+                    'tags' => $answer['tags'] ?? [],
+                    'position' => $index + 1,
+                    'answered_at' => $answer['answered_at'] ?? null,
+                ]);
+            }
+
+            return $attempt;
+        });
+
+        return response()->json([
+            'ok' => true,
+            'id' => $attempt->id,
+            'deduped' => false,
+        ], 201);
     }
 }

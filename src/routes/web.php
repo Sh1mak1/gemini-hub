@@ -45,6 +45,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->name('tasks.complete');
 
         Route::get('/learning', [LearningController::class, 'index'])->name('learning.index');
+        Route::post('/learning/api/attempts', [LearningController::class, 'storeAttempt'])
+            ->name('learning.attempts.store');
 
         Route::get('/debug/logs', [DebugController::class, 'logs'])->name('debug.logs');
         Route::get('/debug/logs/entries', [DebugController::class, 'logEntries'])->name('debug.logs.entries');

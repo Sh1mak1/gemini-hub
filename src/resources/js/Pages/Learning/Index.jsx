@@ -1,15 +1,20 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import {
     clearSession,
+    createClientUuid,
+    enqueueAttemptSync,
+    flushAttemptSyncQueue,
     formatSavedAt,
     loadQuestionPack,
     loadSession,
+    pendingSyncCount,
     registerLearningServiceWorker,
     saveQuestionPack,
     saveSession,
+    warmLearningOfflineCache,
 } from '@/learning/offline';
 import { Head, Link } from '@inertiajs/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 const PHASE = {
     lobby: 'lobby',
@@ -305,7 +310,15 @@ function Quiz({
     );
 }
 
-function Result({ answers, questions, genreLabel, onRetry, online }) {
+function Result({
+    answers,
+    questions,
+    genreLabel,
+    onRetry,
+    online,
+    syncState,
+    pendingCount,
+}) {
     const correctCount = answers.filter((item) => item.correct).length;
     const missTags = useMemo(() => {
         const counts = new Map();
@@ -324,6 +337,15 @@ function Result({ answers, questions, genreLabel, onRetry, online }) {
             .sort((a, b) => b[1] - a[1])
             .slice(0, 5);
     }, [answers, questions]);
+
+    const syncMessage = {
+        syncing: 'サーバへ同期中…',
+        synced: 'サーバへ同期済み',
+        queued: online
+            ? `同期待ち（端末に保存済み${pendingCount ? `・未送信 ${pendingCount}件` : ''}）`
+            : `オフラインのため同期待ち（通信回復後に自動送信${pendingCount ? `・${pendingCount}件` : ''}）`,
+        error: '同期に失敗しました。通信回復後に再送します。',
+    }[syncState];
 
     return (
         <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
@@ -359,10 +381,14 @@ function Result({ answers, questions, genreLabel, onRetry, online }) {
                 </div>
             )}
 
-            <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-                {online
-                    ? '回答ログのサーバ保存と間隔反復は次フェーズです。今回の結果は端末にも残していません。'
-                    : 'オフラインのため結果はサーバへ送っていません。通信回復後に学習ページを開き直すと、最新問題を再取得できます。'}
+            <div
+                className={`mt-6 rounded-xl border px-4 py-3 text-sm ${
+                    syncState === 'synced'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100'
+                        : 'border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100'
+                }`}
+            >
+                {syncMessage}
             </div>
 
             <button
@@ -417,6 +443,11 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
     const [questionsByGenre] = useState(initialPack.questionsByGenre);
     const [savedAt, setSavedAt] = useState(initialPack.savedAt ?? null);
     const [sessionAvailable, setSessionAvailable] = useState(false);
+    const [clientUuid, setClientUuid] = useState(null);
+    const [startedAt, setStartedAt] = useState(null);
+    const [syncState, setSyncState] = useState('queued');
+    const [pendingCount, setPendingCount] = useState(0);
+    const syncedClientUuidRef = useRef(null);
 
     const defaultGenreId =
         genres.find((genre) => genre.id === 'laravel' && genre.available)?.id ??
@@ -437,6 +468,10 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
 
     useEffect(() => {
         registerLearningServiceWorker();
+        warmLearningOfflineCache();
+        flushAttemptSyncQueue().then(() => {
+            setPendingCount(pendingSyncCount());
+        });
 
         const hasServerQuestions = Object.values(serverQuestionsByGenre || {}).some(
             (list) => Array.isArray(list) && list.length > 0,
@@ -476,6 +511,8 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
             selected,
             revealed,
             answers,
+            clientUuid,
+            startedAt,
         });
     }, [
         phase,
@@ -485,7 +522,47 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
         selected,
         revealed,
         answers,
+        clientUuid,
+        startedAt,
     ]);
+
+    useEffect(() => {
+        if (phase !== PHASE.result || !clientUuid || !answers.length) {
+            return;
+        }
+        if (syncedClientUuidRef.current === clientUuid) {
+            return;
+        }
+        syncedClientUuidRef.current = clientUuid;
+
+        const payload = {
+            client_uuid: clientUuid,
+            genre: selectedGenreId,
+            started_at: startedAt,
+            finished_at: new Date().toISOString(),
+            answers: answers.map((item, answerIndex) => ({
+                question_id: item.questionId,
+                choice_id: item.choiceId,
+                is_correct: item.correct,
+                tags: activeQuestions[answerIndex]?.tags ?? [],
+                answered_at: item.answeredAt ?? null,
+            })),
+        };
+
+        enqueueAttemptSync(payload);
+        setPendingCount(pendingSyncCount());
+        setSyncState('syncing');
+
+        flushAttemptSyncQueue()
+            .then((result) => {
+                setPendingCount(result.remaining);
+                setSyncState(result.remaining === 0 ? 'synced' : 'queued');
+            })
+            .catch(() => {
+                setPendingCount(pendingSyncCount());
+                setSyncState('error');
+            });
+    }, [phase, clientUuid, answers, selectedGenreId, startedAt, activeQuestions]);
 
     const resetQuiz = () => {
         clearSession();
@@ -496,6 +573,10 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
         setSelected(null);
         setRevealed(false);
         setAnswers([]);
+        setClientUuid(null);
+        setStartedAt(null);
+        setSyncState('queued');
+        syncedClientUuidRef.current = null;
     };
 
     const startQuiz = () => {
@@ -514,6 +595,9 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
         setSelected(null);
         setRevealed(false);
         setAnswers([]);
+        setClientUuid(createClientUuid());
+        setStartedAt(new Date().toISOString());
+        setSyncState('queued');
         setSessionAvailable(true);
     };
 
@@ -530,6 +614,8 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
         setSelected(session.selected ?? null);
         setRevealed(Boolean(session.revealed));
         setAnswers(session.answers ?? []);
+        setClientUuid(session.clientUuid ?? createClientUuid());
+        setStartedAt(session.startedAt ?? new Date().toISOString());
         setPhase(session.phase === PHASE.result ? PHASE.result : PHASE.quiz);
     };
 
@@ -544,6 +630,7 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
                 questionId: question.id,
                 choiceId: selected,
                 correct: selected === question.answer,
+                answeredAt: new Date().toISOString(),
             },
         ]);
         setRevealed(true);
@@ -621,6 +708,8 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
                             genreLabel={selectedGenre?.label ?? ''}
                             onRetry={resetQuiz}
                             online={online}
+                            syncState={syncState}
+                            pendingCount={pendingCount}
                         />
                     )}
                 </div>

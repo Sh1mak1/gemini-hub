@@ -1,24 +1,64 @@
-/* Learning commute cache: /learning shell + same-origin build assets. */
-const CACHE = 'gemini-learning-v2';
+/* Learning offline cache: packs, build assets, /learning shell, offline fallback. */
+const CACHE = 'gemini-learning-v3';
+const PRECACHE = [
+    '/learning/packs/laravel.json',
+    '/learning/packs/react.json',
+    '/learning/packs/aws.json',
+    '/learning/packs/catalog.json',
+    '/learning-offline.html',
+    '/sw-learning.js',
+];
 
 self.addEventListener('install', (event) => {
     self.skipWaiting();
-    event.waitUntil(caches.open(CACHE));
+    event.waitUntil(
+        caches.open(CACHE).then((cache) =>
+            Promise.all(
+                PRECACHE.map((url) =>
+                    cache.add(url).catch(() => undefined),
+                ),
+            ),
+        ),
+    );
 });
 
 self.addEventListener('activate', (event) => {
     event.waitUntil(
-        caches.keys().then((keys) =>
-            Promise.all(
-                keys
-                    .filter((key) => key.startsWith('gemini-learning-') && key !== CACHE)
-                    .map((key) => caches.delete(key)),
-            ),
-        ).then(() => self.clients.claim()),
+        caches
+            .keys()
+            .then((keys) =>
+                Promise.all(
+                    keys
+                        .filter(
+                            (key) =>
+                                key.startsWith('gemini-learning-') &&
+                                key !== CACHE,
+                        )
+                        .map((key) => caches.delete(key)),
+                ),
+            )
+            .then(() => self.clients.claim()),
     );
 });
 
-async function networkFirst(request) {
+self.addEventListener('message', (event) => {
+    const data = event.data || {};
+    if (data.type !== 'WARM_URLS' || !Array.isArray(data.urls)) {
+        return;
+    }
+
+    event.waitUntil(
+        caches.open(CACHE).then((cache) =>
+            Promise.all(
+                data.urls.map((url) =>
+                    cache.add(url).catch(() => undefined),
+                ),
+            ),
+        ),
+    );
+});
+
+async function networkFirst(request, fallbackUrl) {
     const cache = await caches.open(CACHE);
 
     try {
@@ -31,6 +71,12 @@ async function networkFirst(request) {
         const cached = await cache.match(request);
         if (cached) {
             return cached;
+        }
+        if (fallbackUrl) {
+            const fallback = await cache.match(fallbackUrl);
+            if (fallback) {
+                return fallback;
+            }
         }
         throw error;
     }
@@ -62,7 +108,19 @@ self.addEventListener('fetch', (event) => {
     }
 
     if (url.pathname === '/learning' || url.pathname.startsWith('/learning/')) {
-        event.respondWith(networkFirst(request));
+        if (url.pathname.startsWith('/learning/packs/')) {
+            event.respondWith(cacheFirst(request));
+            return;
+        }
+        if (url.pathname.startsWith('/learning/api/')) {
+            return;
+        }
+        event.respondWith(networkFirst(request, '/learning-offline.html'));
+        return;
+    }
+
+    if (url.pathname === '/learning-offline.html') {
+        event.respondWith(cacheFirst(request));
         return;
     }
 

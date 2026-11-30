@@ -1,0 +1,70 @@
+[
+  {
+    "id": "laravel-eloquent-001",
+    "domain": "laravel",
+    "area": "eloquent",
+    "tags": ["n+1", "eager-loading"],
+    "difficulty": 2,
+    "type": "single_choice",
+    "question": "次のコードは、投稿一覧において各投稿の著者名を表示する処理である。この実装で発生し得る性能上の問題と、その適切な回避策の組み合わせとして正しいものはどれか。",
+    "code": "$posts = Post::all();\nforeach ($posts as $post) {\n    echo $post->user->name;\n}",
+    "choices": [
+      { "id": "a", "text": "N+1問題が発生する。Post::with('user')->get() により Eager Loading を行う。" },
+      { "id": "b", "text": "N+1問題が発生する。Post::lazy() により遅延コレクションを用いる。" },
+      { "id": "c", "text": "メモリ不足のみが問題である。chunkById() による分割取得で足りる。" },
+      { "id": "d", "text": "問題は発生しない。Eloquent は関連を自動的に一括取得する。" }
+    ],
+    "answer": "a",
+    "explanation": "all() の後に関連へ都度アクセスすると、投稿件数分の追加クエリが発生する（N+1問題）。with() による Eager Loading で関連を事前にまとめて取得するのが定石である。",
+    "wrong_reasons": {
+      "b": "lazy() は結果セットの遅延取得であり、関連の Eager Loading ではない。",
+      "c": "chunkById() はメモリ対策であり、N+1そのものの回避策ではない。",
+      "d": "Eloquent はデフォルトで Lazy Loading を行うため、関連は自動一括取得されない。"
+    }
+  },
+  {
+    "id": "laravel-auth-001",
+    "domain": "laravel",
+    "area": "auth",
+    "tags": ["policy", "authorization", "gate"],
+    "difficulty": 2,
+    "type": "single_choice",
+    "question": "Laravel において、特定の Eloquent モデルに対する「更新可否」のようなリソース単位の認可ロジックを整理して実装する場合、最も適切な仕組みはどれか。",
+    "choices": [
+      { "id": "a", "text": "Form Request の authorize メソッドにのみ記述する。" },
+      { "id": "b", "text": "Policy クラスを定義し、モデルと対応付けて利用する。" },
+      { "id": "c", "text": "Middleware でリクエストパスごとに硬く分岐する。" },
+      { "id": "d", "text": "Blade の @auth ディレクティブのみで制御する。" }
+    ],
+    "answer": "b",
+    "explanation": "モデル（リソース）単位の認可は Policy に集約するのが Laravel の標準的な設計である。Gate は能力単位、Policy はモデル単位、という使い分けが基本となる。",
+    "wrong_reasons": {
+      "a": "Form Request の authorize は入口として有用だが、認可ロジックの置き場としては Policy の方が再利用・テストしやすい。",
+      "c": "Middleware は横断的関心事向きであり、モデル単位の細かい認可には向かない。",
+      "d": "@auth は認証状態の表示制御であり、認可（権限）の代替にはならない。"
+    }
+  },
+  {
+    "id": "laravel-queue-001",
+    "domain": "laravel",
+    "area": "queue",
+    "tags": ["jobs", "retries", "failed-jobs"],
+    "difficulty": 2,
+    "type": "single_choice",
+    "question": "次の Job 定義を踏まえ、キューワーカーがこの Job を処理する際の挙動として正しいものはどれか。",
+    "code": "class SendInvoiceEmail implements ShouldQueue\n{\n    public int $tries = 3;\n    public int $backoff = 60;\n\n    public function handle(): void\n    {\n        // 外部メール API を呼び出す\n    }\n}",
+    "choices": [
+      { "id": "a", "text": "失敗時は最大3回まで再試行し、各再試行の前に少なくとも60秒待機する。" },
+      { "id": "b", "text": "失敗時は即座に failed_jobs へ入り、再試行は行われない。" },
+      { "id": "c", "text": "$tries は並列ワーカー数を表し、再試行回数とは無関係である。" },
+      { "id": "d", "text": "$backoff はジョブのタイムアウト秒数を表す。" }
+    ],
+    "answer": "a",
+    "explanation": "$tries は最大試行回数、$backoff は再試行間隔（秒）を示す。一時的な外部 API 障害を想定したリトライ設計の基本である。試行を尽くした後に failed_jobs へ記録される。",
+    "wrong_reasons": {
+      "b": "tries が設定されている場合、即 failed_jobs ではなく再試行が行われる。",
+      "c": "$tries は再試行を含む最大試行回数である。",
+      "d": "タイムアウトは $timeout（または worker の --timeout）で制御する。$backoff は待機間隔である。"
+    }
+  }
+]

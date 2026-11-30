@@ -3,8 +3,13 @@ import Dropdown from '@/Components/Dropdown';
 import NavLink from '@/Components/NavLink';
 import ResponsiveNavLink from '@/Components/ResponsiveNavLink';
 import ThemeToggle from '@/Components/ThemeToggle';
+import {
+    flushAttemptSyncQueue,
+    registerLearningServiceWorker,
+    warmLearningOfflineCache,
+} from '@/learning/offline';
 import { Link, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 export default function AuthenticatedLayout({ header, children }) {
     const user = usePage().props.auth.user;
@@ -24,6 +29,35 @@ export default function AuthenticatedLayout({ header, children }) {
 
     const [showingNavigationDropdown, setShowingNavigationDropdown] =
         useState(false);
+
+    useEffect(() => {
+        if (isGuest) {
+            return undefined;
+        }
+
+        let cancelled = false;
+
+        (async () => {
+            await registerLearningServiceWorker();
+            if (cancelled) {
+                return;
+            }
+            await warmLearningOfflineCache();
+            if (!cancelled) {
+                await flushAttemptSyncQueue();
+            }
+        })();
+
+        const onOnline = () => {
+            flushAttemptSyncQueue();
+        };
+        window.addEventListener('online', onOnline);
+
+        return () => {
+            cancelled = true;
+            window.removeEventListener('online', onOnline);
+        };
+    }, [isGuest]);
 
     return (
         <div className="min-h-screen bg-slate-100 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
