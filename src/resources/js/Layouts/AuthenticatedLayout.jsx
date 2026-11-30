@@ -16,6 +16,7 @@ export default function AuthenticatedLayout({ header, children }) {
         ]
         : [
             { href: route('tasks.index'), label: 'タスク', active: route().current('tasks.*') },
+            { href: route('story.ui'), label: 'Story', active: false, external: true },
             { href: route('debug.logs'), label: 'ログ', active: route().current('debug.logs') },
             { href: route('debug.database'), label: 'DB', active: route().current('debug.database') },
         ];
@@ -36,15 +37,25 @@ export default function AuthenticatedLayout({ header, children }) {
                             </div>
 
                             <div className="hidden space-x-8 sm:-my-px sm:ms-10 sm:flex">
-                                {primaryLinks.map((link) => (
-                                    <NavLink
-                                        key={link.href}
-                                        href={link.href}
-                                        active={link.active}
-                                    >
-                                        {link.label}
-                                    </NavLink>
-                                ))}
+                                {primaryLinks.map((link) =>
+                                    link.external ? (
+                                        <a
+                                            key={link.href}
+                                            href={link.href}
+                                            className="inline-flex items-center border-b-2 border-transparent px-1 pt-1 text-sm font-medium leading-5 text-slate-500 transition duration-150 ease-in-out hover:border-slate-300 hover:text-slate-700 focus:border-slate-300 focus:text-slate-700 focus:outline-none dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-100 dark:focus:border-slate-600 dark:focus:text-slate-100"
+                                        >
+                                            {link.label}
+                                        </a>
+                                    ) : (
+                                        <NavLink
+                                            key={link.href}
+                                            href={link.href}
+                                            active={link.active}
+                                        >
+                                            {link.label}
+                                        </NavLink>
+                                    ),
+                                )}
                             </div>
                         </div>
 
@@ -149,15 +160,25 @@ export default function AuthenticatedLayout({ header, children }) {
                     }
                 >
                     <div className="space-y-1 pb-3 pt-2">
-                        {primaryLinks.map((link) => (
-                            <ResponsiveNavLink
-                                key={link.href}
-                                href={link.href}
-                                active={link.active}
-                            >
-                                {link.label}
-                            </ResponsiveNavLink>
-                        ))}
+                        {primaryLinks.map((link) =>
+                            link.external ? (
+                                <a
+                                    key={link.href}
+                                    href={link.href}
+                                    className="flex w-full items-start border-l-4 border-transparent py-2 pe-4 ps-3 text-base font-medium text-slate-600 transition duration-150 ease-in-out hover:border-slate-300 hover:bg-slate-50 hover:text-slate-800 focus:border-slate-300 focus:bg-slate-50 focus:text-slate-800 focus:outline-none dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800 dark:hover:text-white dark:focus:border-slate-700 dark:focus:bg-slate-800 dark:focus:text-white"
+                                >
+                                    {link.label}
+                                </a>
+                            ) : (
+                                <ResponsiveNavLink
+                                    key={link.href}
+                                    href={link.href}
+                                    active={link.active}
+                                >
+                                    {link.label}
+                                </ResponsiveNavLink>
+                            ),
+                        )}
                     </div>
 
                     <div className="border-t border-slate-200 pb-1 pt-4 dark:border-slate-800">

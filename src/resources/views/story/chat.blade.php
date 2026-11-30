@@ -120,9 +120,76 @@
       color: var(--muted);
       font-size: 12px;
     }
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      background: rgba(15, 17, 21, 0.96);
+      border-bottom: 1px solid #2a2f3a;
+    }
+    .topbar h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .menu-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      border: 1px solid #2a2f3a;
+      border-radius: 10px;
+      background: #171a21;
+      color: var(--text);
+      padding: 0;
+      cursor: pointer;
+    }
+    .menu-btn svg { width: 22px; height: 22px; }
+    .hub-menu {
+      display: none;
+      padding: 8px 12px 12px;
+      background: rgba(23, 26, 33, 0.98);
+      border-bottom: 1px solid #2a2f3a;
+    }
+    .hub-menu.open { display: block; }
+    .hub-menu a {
+      display: block;
+      padding: 12px 10px;
+      color: var(--text);
+      text-decoration: none;
+      border-radius: 10px;
+      font-size: 15px;
+    }
+    .hub-menu a:hover, .hub-menu a:focus {
+      background: #2a2f3a;
+      outline: none;
+    }
+    .hub-menu a.current {
+      color: var(--accent);
+      font-weight: 700;
+    }
   </style>
 </head>
 <body>
+  <div class="topbar">
+    <button type="button" id="menuBtn" class="menu-btn" aria-label="メニュー" aria-expanded="false" aria-controls="hubMenu">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M4 6h16M4 12h16M4 18h16" />
+      </svg>
+    </button>
+    <h1>Story</h1>
+  </div>
+  <nav id="hubMenu" class="hub-menu" aria-label="アプリメニュー">
+    <a href="{{ route('tasks.index') }}">タスク</a>
+    <a href="{{ route('story.ui') }}" class="current" aria-current="page">Story</a>
+    <a href="{{ route('debug.logs') }}">ログ</a>
+    <a href="{{ route('debug.database') }}">DB</a>
+    <a href="{{ route('debug.tourism') }}">周辺案内</a>
+    <a href="{{ route('debug.contact') }}">Stray Signal</a>
+  </nav>
   <header>
     <select id="storySelect" aria-label="物語">
       <option value="writer">writer（Tavo）</option>
@@ -155,6 +222,8 @@
     };
 
     const els = {
+      menuBtn: document.getElementById('menuBtn'),
+      hubMenu: document.getElementById('hubMenu'),
       storySelect: document.getElementById('storySelect'),
       chatId: document.getElementById('chatId'),
       loadBtn: document.getElementById('loadBtn'),
@@ -164,6 +233,11 @@
       composer: document.getElementById('composer'),
       text: document.getElementById('text'),
     };
+
+    els.menuBtn.addEventListener('click', () => {
+      const open = els.hubMenu.classList.toggle('open');
+      els.menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
 
     const saved = JSON.parse(localStorage.getItem('storyChat') || '{}');
     if (saved.chatId) els.chatId.value = saved.chatId;
