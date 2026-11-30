@@ -24,7 +24,10 @@ class StoryChat extends Model
      */
     public function messages(): HasMany
     {
-        return $this->hasMany(StoryMessage::class, 'chat_id')->orderBy('created_at')->orderBy('id');
+        return $this->hasMany(StoryMessage::class, 'chat_id')
+            ->orderBy('created_at')
+            ->orderByRaw("case when role = 'user' then 0 else 1 end")
+            ->orderBy('id');
     }
 
     /**

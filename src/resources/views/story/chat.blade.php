@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
   <title>Story Chat</title>
   <style>
     :root {
@@ -123,7 +124,6 @@
 </head>
 <body>
   <header>
-    <input id="token" type="password" placeholder="token" autocomplete="off" />
     <select id="storySelect" aria-label="物語">
       <option value="writer">writer（Tavo）</option>
       <option value="demo">demo</option>
@@ -132,7 +132,7 @@
     <button id="loadBtn" type="button">読込</button>
     <div id="hint">writer: 入力は「次の一幕の執筆指示」。小説本文が返ります（長文可）。</div>
   </header>
-  <div id="status" class="status">token を入れて読込</div>
+  <div id="status" class="status">読込中…</div>
   <div id="messages"></div>
   <form id="composer">
     <textarea id="text" rows="4" placeholder="キャラ名・状況・動作の順（最初→最後）を指示"></textarea>
@@ -140,6 +140,7 @@
   </form>
   <script>
     const API_BASE = '/story';
+    const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
     const STORIES = {
       writer: {
         hint: 'writer: 入力は「次の一幕の執筆指示」。小説本文が返ります（長文可・生成に時間がかかります）。',
@@ -154,7 +155,6 @@
     };
 
     const els = {
-      token: document.getElementById('token'),
       storySelect: document.getElementById('storySelect'),
       chatId: document.getElementById('chatId'),
       loadBtn: document.getElementById('loadBtn'),
@@ -166,7 +166,6 @@
     };
 
     const saved = JSON.parse(localStorage.getItem('storyChat') || '{}');
-    if (saved.token) els.token.value = saved.token;
     if (saved.chatId) els.chatId.value = saved.chatId;
     if (saved.storyId && STORIES[saved.storyId]) els.storySelect.value = saved.storyId;
     else if (!saved.chatId) {
@@ -177,8 +176,7 @@
     let pollTimer = null;
 
     function currentStoryId() {
-      const id = (els.chatId.value.trim() || els.storySelect.value || 'writer');
-      return id;
+      return (els.chatId.value.trim() || els.storySelect.value || 'writer');
     }
 
     function applyStoryUi() {
@@ -192,14 +190,26 @@
 
     function saveLocal() {
       localStorage.setItem('storyChat', JSON.stringify({
-        token: els.token.value,
         chatId: els.chatId.value,
         storyId: els.storySelect.value,
       }));
     }
 
-    function authHeaders() {
-      return { 'Authorization': 'Bearer ' + els.token.value, 'Content-Type': 'application/json' };
+    function apiHeaders() {
+      return {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': CSRF,
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+    }
+
+    function apiFetch(url, options = {}) {
+      return fetch(url, {
+        credentials: 'same-origin',
+        ...options,
+        headers: { ...apiHeaders(), ...(options.headers || {}) },
+      });
     }
 
     function renderMessages(chat) {
@@ -226,14 +236,17 @@
       applyStoryUi();
       const id = currentStoryId();
       els.chatId.value = id;
-      const res = await fetch(API_BASE + '/api/chats/' + encodeURIComponent(id), { headers: authHeaders() });
+      const res = await apiFetch(API_BASE + '/api/chats/' + encodeURIComponent(id));
       if (res.status === 404) {
-        await fetch(API_BASE + '/api/chats', {
+        await apiFetch(API_BASE + '/api/chats', {
           method: 'POST',
-          headers: authHeaders(),
           body: JSON.stringify({ id, title: id, story_chat_id: id }),
         });
         return loadChat();
+      }
+      if (res.status === 401 || res.status === 403) {
+        els.status.textContent = 'ログインが必要です（owner のみ）';
+        return;
       }
       if (!res.ok) throw new Error('load failed: ' + res.status);
       const data = await res.json();
@@ -248,7 +261,7 @@
       if (pollTimer) clearInterval(pollTimer);
       pollTimer = setInterval(async () => {
         try {
-          const res = await fetch(API_BASE + '/api/jobs/' + encodeURIComponent(jobId), { headers: authHeaders() });
+          const res = await apiFetch(API_BASE + '/api/jobs/' + encodeURIComponent(jobId));
           if (!res.ok) return;
           const data = await res.json();
           const st = data.job.status;
@@ -266,7 +279,7 @@
       els.chatId.value = els.storySelect.value;
       applyStoryUi();
       saveLocal();
-      if (els.token.value) loadChat().catch(e => els.status.textContent = String(e));
+      loadChat().catch(e => els.status.textContent = String(e));
     });
 
     els.loadBtn.addEventListener('click', () => loadChat().catch(e => els.status.textContent = String(e)));
@@ -279,9 +292,8 @@
       els.status.textContent = '送信中…';
       const id = currentStoryId();
       els.chatId.value = id;
-      const res = await fetch(API_BASE + '/api/chats/' + encodeURIComponent(id) + '/messages', {
+      const res = await apiFetch(API_BASE + '/api/chats/' + encodeURIComponent(id) + '/messages', {
         method: 'POST',
-        headers: authHeaders(),
         body: JSON.stringify({ text }),
       });
       if (!res.ok) {
@@ -294,7 +306,7 @@
     });
 
     applyStoryUi();
-    if (els.token.value) loadChat().catch(() => {});
+    loadChat().catch(e => els.status.textContent = String(e));
   </script>
 </body>
 </html>

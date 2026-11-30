@@ -96,7 +96,7 @@ class StoryChatController extends Controller
             }
 
             $userAt = now();
-            $assistantAt = $userAt->copy()->addMicrosecond();
+            $assistantAt = $userAt->copy()->addSecond();
             $userMessageId = 'm_'.bin2hex(random_bytes(6));
             $jobId = 'job_'.bin2hex(random_bytes(8));
 

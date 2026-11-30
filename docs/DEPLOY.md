@@ -354,9 +354,10 @@ iPhone 向け物語チャット UI + ジョブキュー。iMac 上の `agy` ワ�
 ### 初回デプロイで追加する `.env`（本番 `src/.env`）
 
 ```
-STORY_AUTH_TOKEN=<iphone-ui-bearer-token>
 STORY_WORKER_TOKEN=<imac-worker-token>
 ```
+
+UI / ユーザー API は Laravel の **owner ログイン**必須（guest は不可）。Bearer の `STORY_AUTH_TOKEN` は使わない。
 
 追加後は必ず `config:cache`（`deploy-production.sh` でも走る）。
 
@@ -372,13 +373,11 @@ STORY_WORKER_TOKEN=<imac-worker-token>
 ### 動作確認
 
 ```bash
-curl -s https://gemini-hub.duckdns.org/story | head
-curl -s -o /dev/null -w '%{http_code}\n' \
-  -H "Authorization: Bearer $STORY_AUTH_TOKEN" \
-  https://gemini-hub.duckdns.org/story/api/chats
+# 未ログインは /login へ
+curl -sI https://gemini-hub.duckdns.org/story | head
 ```
 
-iMac: `story-worker/.env` で `STORY_API_BASE=https://gemini-hub.duckdns.org/story` と同一 `STORY_WORKER_TOKEN` を設定して `./worker.sh`。
+ブラウザで owner アカウントログイン後に `/story` を開く。iMac: `story-worker/.env` で `STORY_API_BASE=https://gemini-hub.duckdns.org/story` と同一 `STORY_WORKER_TOKEN` を設定して `./worker.sh`。
 
 ---
 

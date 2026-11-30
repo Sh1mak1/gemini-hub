@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\StoryChat;
 use App\Models\StoryJob;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -16,24 +17,44 @@ class StoryApiTest extends TestCase
         parent::setUp();
 
         config([
-            'story.auth_token' => 'test-story-user',
             'story.worker_token' => 'test-story-worker',
         ]);
     }
 
-    public function test_ui_is_reachable_without_token(): void
+    public function test_guest_cannot_open_story_ui(): void
     {
-        $this->get('/story')->assertOk();
+        $guest = User::factory()->create(['role' => User::ROLE_GUEST]);
+
+        $this->actingAs($guest)
+            ->get('/story')
+            ->assertRedirect(route('debug.contact'));
     }
 
-    public function test_user_api_requires_token(): void
+    public function test_unauthenticated_cannot_open_story_ui(): void
     {
-        $this->getJson('/story/api/chats')->assertStatus(401);
+        $this->get('/story')->assertRedirect(route('login'));
+    }
+
+    public function test_owner_can_open_story_ui(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_OWNER]);
+
+        $this->actingAs($owner)->get('/story')->assertOk();
+    }
+
+    public function test_user_api_requires_owner_session(): void
+    {
+        $this->getJson('/story/api/chats')->assertUnauthorized();
+
+        $guest = User::factory()->create(['role' => User::ROLE_GUEST]);
+        $this->actingAs($guest)->getJson('/story/api/chats')->assertForbidden();
     }
 
     public function test_message_creates_pending_job_and_worker_can_claim_complete(): void
     {
-        $create = $this->withToken('test-story-user')
+        $owner = User::factory()->create(['role' => User::ROLE_OWNER]);
+
+        $create = $this->actingAs($owner)
             ->postJson('/story/api/chats', [
                 'id' => 'demo',
                 'title' => 'demo',
@@ -42,7 +63,7 @@ class StoryApiTest extends TestCase
 
         $create->assertCreated();
 
-        $post = $this->withToken('test-story-user')
+        $post = $this->actingAs($owner)
             ->postJson('/story/api/chats/demo/messages', ['text' => 'こんにちは']);
 
         $post->assertStatus(202);
@@ -76,7 +97,7 @@ class StoryApiTest extends TestCase
         $complete->assertOk();
         $this->assertSame('done', $complete->json('job.status'));
 
-        $chat = $this->withToken('test-story-user')
+        $chat = $this->actingAs($owner)
             ->getJson('/story/api/chats/demo');
 
         $chat->assertOk();
@@ -88,9 +109,10 @@ class StoryApiTest extends TestCase
 
     public function test_auto_creates_chat_on_first_message(): void
     {
+        $owner = User::factory()->create(['role' => User::ROLE_OWNER]);
         $this->assertNull(StoryChat::query()->find('writer'));
 
-        $post = $this->withToken('test-story-user')
+        $post = $this->actingAs($owner)
             ->postJson('/story/api/chats/writer/messages', ['text' => '次の一幕']);
 
         $post->assertStatus(202);

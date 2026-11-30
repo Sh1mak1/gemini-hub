@@ -119,8 +119,8 @@ git commit → git push origin main → GitHub Actions → scripts/deploy-produc
 | PATCH | `/tasks/{task}/complete` | Laravel セッション |
 | GET | `/debug/logs`, `/debug/database` | Laravel セッション |
 | GET | `/up` | なし（ヘルスチェック） |
-| GET | `/story` | なし（UI） |
-| GET/POST | `/story/api/chats`, `/story/api/chats/{id}/messages`, `/story/api/jobs/{id}` | `STORY_AUTH_TOKEN` |
+| GET | `/story` | Laravel ログイン + owner（guest 不可） |
+| GET/POST | `/story/api/chats`, `/story/api/chats/{id}/messages`, `/story/api/jobs/{id}` | 同上（セッション） |
 | POST | `/story/api/worker/claim`, `/story/api/worker/jobs/{id}/complete` | `STORY_WORKER_TOKEN` |
 
 ---
