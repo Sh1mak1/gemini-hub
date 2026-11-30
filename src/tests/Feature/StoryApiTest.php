@@ -122,4 +122,31 @@ class StoryApiTest extends TestCase
         ]);
         $this->assertInstanceOf(StoryJob::class, StoryJob::query()->first());
     }
+
+    public function test_store_with_template_creates_prefixed_instance_id(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_OWNER]);
+
+        $create = $this->actingAs($owner)
+            ->postJson('/story/api/chats', ['template' => 'writer']);
+
+        $create->assertCreated();
+        $id = $create->json('chat.id');
+        $this->assertNotEmpty($id);
+        $this->assertStringStartsWith('writer_', $id);
+        $this->assertSame($id, $create->json('chat.story_chat_id'));
+        $this->assertDatabaseHas('story_chats', [
+            'id' => $id,
+            'story_chat_id' => $id,
+        ]);
+    }
+
+    public function test_store_rejects_unknown_template(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_OWNER]);
+
+        $this->actingAs($owner)
+            ->postJson('/story/api/chats', ['template' => 'unknown'])
+            ->assertStatus(400);
+    }
 }

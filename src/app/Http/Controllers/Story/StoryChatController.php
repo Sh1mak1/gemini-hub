@@ -38,7 +38,21 @@ class StoryChatController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $id = (string) ($request->input('id') ?: ('chat-'.bin2hex(random_bytes(4))));
+        $template = $request->input('template');
+
+        if (is_string($template) && $template !== '') {
+            if (! in_array($template, ['writer', 'demo'], true)) {
+                return response()->json(['error' => 'invalid template'], 400);
+            }
+
+            $id = $template.'_'.bin2hex(random_bytes(4));
+            $title = (string) ($request->input('title') ?: ($template.' '.now()->timezone('Asia/Tokyo')->format('m/d H:i')));
+            $storyChatId = $id;
+        } else {
+            $id = (string) ($request->input('id') ?: ('chat-'.bin2hex(random_bytes(4))));
+            $title = (string) ($request->input('title') ?: $id);
+            $storyChatId = (string) ($request->input('story_chat_id') ?: $id);
+        }
 
         if (! preg_match('/^[a-zA-Z0-9_-]{1,64}$/', $id)) {
             return response()->json(['error' => 'invalid chat id'], 400);
@@ -50,8 +64,8 @@ class StoryChatController extends Controller
 
         $chat = StoryChat::query()->create([
             'id' => $id,
-            'title' => (string) ($request->input('title') ?: $id),
-            'story_chat_id' => (string) ($request->input('story_chat_id') ?: $id),
+            'title' => $title,
+            'story_chat_id' => $storyChatId,
         ]);
 
         return response()->json(['chat' => $chat->toApiArray()], 201);
