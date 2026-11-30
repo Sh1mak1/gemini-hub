@@ -17,6 +17,7 @@ class StoryChat extends Model
         'id',
         'title',
         'story_chat_id',
+        'first_user_text',
     ];
 
     /**

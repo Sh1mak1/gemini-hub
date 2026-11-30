@@ -149,4 +149,29 @@ class StoryApiTest extends TestCase
             ->postJson('/story/api/chats', ['template' => 'unknown'])
             ->assertStatus(400);
     }
+
+    public function test_chat_index_preview_uses_first_user_message(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_OWNER]);
+
+        $create = $this->actingAs($owner)
+            ->postJson('/story/api/chats', ['template' => 'writer']);
+        $create->assertCreated();
+        $id = $create->json('chat.id');
+
+        $this->actingAs($owner)
+            ->postJson('/story/api/chats/'.$id.'/messages', ['text' => '最初の指示です'])
+            ->assertStatus(202);
+
+        $this->actingAs($owner)
+            ->postJson('/story/api/chats/'.$id.'/messages', ['text' => '二通目の指示'])
+            ->assertStatus(202);
+
+        $list = $this->actingAs($owner)->getJson('/story/api/chats');
+        $list->assertOk();
+        $chat = collect($list->json('chats'))->firstWhere('id', $id);
+        $this->assertNotNull($chat);
+        $this->assertSame('writer', $chat['kind']);
+        $this->assertSame('最初の指示です', $chat['preview']);
+    }
 }

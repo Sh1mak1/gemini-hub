@@ -35,9 +35,10 @@
       gap: 8px;
       align-items: center;
     }
-    header input, header select {
+    header select {
       flex: 1;
       min-width: 0;
+      max-width: 160px;
       background: #0f1115;
       border: 1px solid #2a2f3a;
       color: var(--text);
@@ -45,8 +46,6 @@
       padding: 10px 12px;
       font: inherit;
     }
-    header select.kind { max-width: 140px; flex: 0 0 auto; }
-    header select.chats { flex: 1 1 160px; }
     header button, #composer button {
       background: var(--accent);
       color: #0b0d11;
@@ -65,6 +64,76 @@
       font-size: 12px;
       color: var(--muted);
       line-height: 1.4;
+    }
+    #chatPicker {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #chatPicker.hidden, #thread.hidden, #composer.hidden { display: none; }
+    .chat-row {
+      width: 100%;
+      text-align: left;
+      border: 1px solid #2a2f3a;
+      border-radius: 14px;
+      background: var(--panel);
+      color: var(--text);
+      padding: 12px 14px;
+      cursor: pointer;
+      font: inherit;
+    }
+    .chat-row:hover, .chat-row:focus {
+      border-color: var(--accent);
+      outline: none;
+    }
+    .chat-row.active {
+      border-color: var(--accent);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+    .chat-row-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: baseline;
+      margin-bottom: 6px;
+    }
+    .chat-row-title {
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .chat-row-meta {
+      color: var(--muted);
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .chat-row-preview {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .chat-row-preview.empty {
+      font-style: italic;
+    }
+    #emptyList {
+      color: var(--muted);
+      font-size: 14px;
+      padding: 24px 8px;
+      text-align: center;
+    }
+    #thread {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
     }
     #messages {
       flex: 1;
@@ -197,21 +266,20 @@
     <a href="{{ route('debug.contact') }}">Stray Signal</a>
   </nav>
   <header>
-    <select id="storySelect" class="kind" aria-label="テンプレ">
+    <select id="storySelect" aria-label="テンプレ">
       <option value="writer">writer（Tavo）</option>
       <option value="demo">demo</option>
     </select>
-    <select id="chatList" class="chats" aria-label="チャット一覧">
-      <option value="">（チャットなし）</option>
-    </select>
     <button id="newBtn" type="button">新規</button>
-    <button id="loadBtn" type="button" class="secondary">読込</button>
-    <input id="chatId" type="text" value="" placeholder="chat id（任意）" />
-    <div id="hint">writer: 入力は「次の一幕の執筆指示」。小説本文が返ります（長文可）。</div>
+    <button id="listBtn" type="button" class="secondary">一覧</button>
+    <div id="hint">新規はテンプレ複製。一覧のプレビューは最初の入力です。</div>
   </header>
   <div id="status" class="status">読込中…</div>
-  <div id="messages"></div>
-  <form id="composer">
+  <div id="chatPicker" aria-label="物語一覧"></div>
+  <div id="thread" class="hidden">
+    <div id="messages"></div>
+  </div>
+  <form id="composer" class="hidden">
     <textarea id="text" rows="4" placeholder="キャラ名・状況・動作の順（最初→最後）を指示"></textarea>
     <button type="submit">送信</button>
   </form>
@@ -220,12 +288,12 @@
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
     const STORIES = {
       writer: {
-        hint: '新規はテンプレ複製。並行チャットでも state/log は混ざりません。入力＝一幕の執筆指示。',
+        hint: '新規はテンプレ複製。一覧のプレビューは最初の入力です。',
         placeholder: 'キャラ名・状況・動作の順（最初→最後）を指示',
         modeClass: 'mode-writer',
       },
       demo: {
-        hint: 'demo: 短い吹き出し確認用。新規で独立ディレクトリが切られます。',
+        hint: 'demo: 短い吹き出し確認用。プレビューは最初の入力です。',
         placeholder: 'メッセージ',
         modeClass: 'mode-demo',
       },
@@ -235,12 +303,12 @@
       menuBtn: document.getElementById('menuBtn'),
       hubMenu: document.getElementById('hubMenu'),
       storySelect: document.getElementById('storySelect'),
-      chatList: document.getElementById('chatList'),
       newBtn: document.getElementById('newBtn'),
-      chatId: document.getElementById('chatId'),
-      loadBtn: document.getElementById('loadBtn'),
+      listBtn: document.getElementById('listBtn'),
       hint: document.getElementById('hint'),
       status: document.getElementById('status'),
+      chatPicker: document.getElementById('chatPicker'),
+      thread: document.getElementById('thread'),
       messages: document.getElementById('messages'),
       composer: document.getElementById('composer'),
       text: document.getElementById('text'),
@@ -253,32 +321,30 @@
 
     const saved = JSON.parse(localStorage.getItem('storyChat') || '{}');
     if (saved.storyId && STORIES[saved.storyId]) els.storySelect.value = saved.storyId;
-    if (saved.chatId) els.chatId.value = saved.chatId;
 
     let pollTimer = null;
     let chatIndex = [];
+    let currentChatId = saved.chatId || '';
 
     function templateKindFromId(id) {
+      if (!id) return els.storySelect.value || 'writer';
       if (id.startsWith('demo_') || id === 'demo') return 'demo';
       return 'writer';
     }
 
-    function currentStoryId() {
-      return (els.chatId.value.trim() || els.chatList.value || '');
-    }
-
-    function applyStoryUi() {
-      const key = els.storySelect.value in STORIES ? els.storySelect.value : 'writer';
+    function applyStoryUi(kind) {
+      const key = kind in STORIES ? kind : 'writer';
       const conf = STORIES[key];
       document.body.classList.remove('mode-writer', 'mode-demo');
       document.body.classList.add(conf.modeClass);
       els.hint.textContent = conf.hint;
       els.text.placeholder = conf.placeholder;
+      els.storySelect.value = key;
     }
 
     function saveLocal() {
       localStorage.setItem('storyChat', JSON.stringify({
-        chatId: els.chatId.value,
+        chatId: currentChatId,
         storyId: els.storySelect.value,
       }));
     }
@@ -300,32 +366,73 @@
       });
     }
 
-    function renderChatList(selectedId) {
-      const preferredKind = els.storySelect.value;
-      const options = chatIndex.length
-        ? chatIndex
-        : [];
-      els.chatList.innerHTML = '';
-      if (!options.length) {
-        const opt = document.createElement('option');
-        opt.value = '';
-        opt.textContent = '（チャットなし → 新規）';
-        els.chatList.appendChild(opt);
+    function formatUpdatedAt(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mi = String(d.getMinutes()).padStart(2, '0');
+      return mm + '/' + dd + ' ' + hh + ':' + mi;
+    }
+
+    function showList() {
+      els.chatPicker.classList.remove('hidden');
+      els.thread.classList.add('hidden');
+      els.composer.classList.add('hidden');
+      renderChatList();
+      els.status.textContent = chatIndex.length
+        ? '物語を選ぶか、新規で開始'
+        : '「新規」でチャットを開始してください';
+    }
+
+    function showThread() {
+      els.chatPicker.classList.add('hidden');
+      els.thread.classList.remove('hidden');
+      els.composer.classList.remove('hidden');
+    }
+
+    function renderChatList() {
+      els.chatPicker.innerHTML = '';
+      if (!chatIndex.length) {
+        const empty = document.createElement('div');
+        empty.id = 'emptyList';
+        empty.textContent = 'まだ物語がありません。「新規」から始めてください。';
+        els.chatPicker.appendChild(empty);
         return;
       }
-      for (const chat of options) {
-        const opt = document.createElement('option');
-        opt.value = chat.id;
-        const kind = templateKindFromId(chat.id);
-        opt.textContent = (chat.title || chat.id) + (kind !== preferredKind ? ' [' + kind + ']' : '');
-        els.chatList.appendChild(opt);
-      }
-      if (selectedId && options.some((c) => c.id === selectedId)) {
-        els.chatList.value = selectedId;
+      for (const chat of chatIndex) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chat-row' + (chat.id === currentChatId ? ' active' : '');
+        btn.dataset.id = chat.id;
+
+        const top = document.createElement('div');
+        top.className = 'chat-row-top';
+        const title = document.createElement('div');
+        title.className = 'chat-row-title';
+        title.textContent = (chat.title || chat.id) + ' · ' + (chat.kind || templateKindFromId(chat.id));
+        const meta = document.createElement('div');
+        meta.className = 'chat-row-meta';
+        meta.textContent = formatUpdatedAt(chat.updated_at);
+        top.appendChild(title);
+        top.appendChild(meta);
+
+        const preview = document.createElement('div');
+        preview.className = 'chat-row-preview' + (chat.preview ? '' : ' empty');
+        preview.textContent = chat.preview || '（まだ入力なし）';
+
+        btn.appendChild(top);
+        btn.appendChild(preview);
+        btn.addEventListener('click', () => {
+          loadChat(chat.id).catch((e) => { els.status.textContent = String(e); });
+        });
+        els.chatPicker.appendChild(btn);
       }
     }
 
-    async function refreshChatList(selectedId) {
+    async function refreshChatList() {
       const res = await apiFetch(API_BASE + '/api/chats');
       if (res.status === 401 || res.status === 403) {
         els.status.textContent = 'ログインが必要です（owner のみ）';
@@ -334,7 +441,6 @@
       if (!res.ok) throw new Error('list failed: ' + res.status);
       const data = await res.json();
       chatIndex = data.chats || [];
-      renderChatList(selectedId || els.chatId.value);
       return true;
     }
 
@@ -358,20 +464,18 @@
     }
 
     async function loadChat(id) {
-      saveLocal();
-      applyStoryUi();
-      id = (id || currentStoryId()).trim();
+      id = (id || '').trim();
       if (!id) {
-        els.messages.innerHTML = '';
-        els.status.textContent = '「新規」でチャットを開始するか、一覧から選んでください';
+        showList();
         return;
       }
-      els.chatId.value = id;
-      els.storySelect.value = templateKindFromId(id);
-      applyStoryUi();
+      applyStoryUi(templateKindFromId(id));
       const res = await apiFetch(API_BASE + '/api/chats/' + encodeURIComponent(id));
       if (res.status === 404) {
         els.status.textContent = 'チャットが見つかりません: ' + id;
+        currentChatId = '';
+        saveLocal();
+        showList();
         return;
       }
       if (res.status === 401 || res.status === 403) {
@@ -380,8 +484,10 @@
       }
       if (!res.ok) throw new Error('load failed: ' + res.status);
       const data = await res.json();
+      currentChatId = data.chat.id;
+      saveLocal();
+      showThread();
       renderMessages(data.chat);
-      renderChatList(data.chat.id);
       const sid = data.chat.story_chat_id || id;
       els.status.textContent = 'chat: ' + data.chat.id + ' / dir: ' + sid;
       const pending = (data.chat.messages || []).find(m => m.job_id && (m.status === 'pending' || m.status === 'running'));
@@ -400,10 +506,8 @@
         return;
       }
       const data = await res.json();
-      const id = data.chat.id;
-      els.chatId.value = id;
-      await refreshChatList(id);
-      await loadChat(id);
+      await refreshChatList();
+      await loadChat(data.chat.id);
     }
 
     async function pollJob(jobId) {
@@ -418,42 +522,39 @@
           if (st === 'done' || st === 'error') {
             clearInterval(pollTimer);
             pollTimer = null;
-            await loadChat();
+            await loadChat(currentChatId);
+            await refreshChatList();
           }
         } catch (e) {}
       }, 2500);
     }
 
     els.storySelect.addEventListener('change', () => {
-      applyStoryUi();
+      applyStoryUi(els.storySelect.value);
       saveLocal();
-      renderChatList(els.chatId.value);
     });
-
-    els.chatList.addEventListener('change', () => {
-      const id = els.chatList.value;
-      if (!id) return;
-      els.chatId.value = id;
-      loadChat(id).catch(e => els.status.textContent = String(e));
-    });
-
     els.newBtn.addEventListener('click', () => createNewChat().catch(e => els.status.textContent = String(e)));
-    els.loadBtn.addEventListener('click', () => loadChat().catch(e => els.status.textContent = String(e)));
+    els.listBtn.addEventListener('click', async () => {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      await refreshChatList();
+      showList();
+      saveLocal();
+    });
     els.composer.addEventListener('submit', async (e) => {
       e.preventDefault();
       const text = els.text.value.trim();
       if (!text) return;
-      let id = currentStoryId();
-      if (!id) {
+      if (!currentChatId) {
         await createNewChat();
-        id = currentStoryId();
-        if (!id) return;
+        if (!currentChatId) return;
       }
       saveLocal();
       els.text.value = '';
       els.status.textContent = '送信中…';
-      els.chatId.value = id;
-      const res = await apiFetch(API_BASE + '/api/chats/' + encodeURIComponent(id) + '/messages', {
+      const res = await apiFetch(API_BASE + '/api/chats/' + encodeURIComponent(currentChatId) + '/messages', {
         method: 'POST',
         body: JSON.stringify({ text }),
       });
@@ -462,21 +563,22 @@
         return;
       }
       const data = await res.json();
+      showThread();
       renderMessages(data.chat);
-      await refreshChatList(id);
+      await refreshChatList();
       pollJob(data.job.id);
     });
 
-    applyStoryUi();
+    applyStoryUi(els.storySelect.value);
     (async () => {
-      const ok = await refreshChatList(saved.chatId);
+      const ok = await refreshChatList();
       if (!ok) return;
-      if (saved.chatId && chatIndex.some((c) => c.id === saved.chatId)) {
-        await loadChat(saved.chatId);
-      } else if (chatIndex.length) {
-        await loadChat(chatIndex[0].id);
+      if (currentChatId && chatIndex.some((c) => c.id === currentChatId)) {
+        await loadChat(currentChatId);
       } else {
-        els.status.textContent = '「新規」でチャットを開始してください';
+        currentChatId = '';
+        saveLocal();
+        showList();
       }
     })().catch(e => els.status.textContent = String(e));
   </script>

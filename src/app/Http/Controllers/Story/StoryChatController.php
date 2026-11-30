@@ -24,16 +24,34 @@ class StoryChatController extends Controller
             ->withCount('messages')
             ->orderByDesc('updated_at')
             ->get()
-            ->map(fn (StoryChat $chat) => [
-                'id' => $chat->id,
-                'title' => $chat->title,
-                'updated_at' => $chat->updated_at?->utc()->format('Y-m-d\TH:i:s\Z'),
-                'message_count' => $chat->messages_count,
-            ])
+            ->map(function (StoryChat $chat) {
+                $previewSource = trim((string) ($chat->first_user_text ?? ''));
+                $preview = $previewSource === ''
+                    ? null
+                    : mb_strimwidth($previewSource, 0, 120, '…', 'UTF-8');
+
+                return [
+                    'id' => $chat->id,
+                    'title' => $chat->title,
+                    'kind' => $this->templateKindFromId($chat->story_chat_id ?: $chat->id),
+                    'preview' => $preview,
+                    'updated_at' => $chat->updated_at?->utc()->format('Y-m-d\TH:i:s\Z'),
+                    'message_count' => $chat->messages_count,
+                ];
+            })
             ->values()
             ->all();
 
         return response()->json(['chats' => $chats]);
+    }
+
+    private function templateKindFromId(string $id): string
+    {
+        if ($id === 'demo' || str_starts_with($id, 'demo_')) {
+            return 'demo';
+        }
+
+        return 'writer';
     }
 
     public function store(Request $request): JsonResponse
@@ -107,6 +125,11 @@ class StoryChatController extends Controller
                     'title' => $chat,
                     'story_chat_id' => $chat,
                 ]);
+            }
+
+            if ($chatModel->first_user_text === null || trim((string) $chatModel->first_user_text) === '') {
+                $chatModel->first_user_text = $text;
+                $chatModel->save();
             }
 
             $userAt = now();
