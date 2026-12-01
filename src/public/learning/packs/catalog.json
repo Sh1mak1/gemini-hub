@@ -1,11 +1,11 @@
 {
-  "version": "1",
+  "version": "2",
   "genres": [
     {
       "id": "laravel",
       "label": "Laravel",
       "note": "Laravel の問題セットです。",
-      "size": 3,
+      "size": 10,
       "available": true
     },
     {
@@ -26,7 +26,7 @@
       "id": "all",
       "label": "オールジャンル",
       "note": "Laravel / React / AWS をまとめて出題します。",
-      "size": 3,
+      "size": 10,
       "available": true
     }
   ]

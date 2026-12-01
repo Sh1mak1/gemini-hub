@@ -23,6 +23,96 @@
     }
   },
   {
+    "id": "laravel-eloquent-002",
+    "domain": "laravel",
+    "area": "eloquent",
+    "tags": ["mass-assignment", "fillable", "guarded"],
+    "difficulty": 2,
+    "type": "single_choice",
+    "question": "Eloquent モデルで Mass Assignment を許可する属性を明示的に指定する場合、用いるべきプロパティとして正しいものはどれか。",
+    "choices": [
+      { "id": "a", "text": "$hidden" },
+      { "id": "b", "text": "$fillable" },
+      { "id": "c", "text": "$casts" },
+      { "id": "d", "text": "$with" }
+    ],
+    "answer": "b",
+    "explanation": "$fillable に列挙した属性のみが create() や update() などの Mass Assignment の対象となる。逆に $guarded は代入を拒否する属性を指定する。",
+    "wrong_reasons": {
+      "a": "$hidden は配列／JSON シリアライズ時に隠す属性であり、代入制御ではない。",
+      "c": "$casts は型変換の定義であり、Mass Assignment の許可リストではない。",
+      "d": "$with は常に Eager Load する関連の指定である。"
+    }
+  },
+  {
+    "id": "laravel-eloquent-003",
+    "domain": "laravel",
+    "area": "eloquent",
+    "tags": ["local-scope", "query-builder"],
+    "difficulty": 2,
+    "type": "single_choice",
+    "question": "次の Local Scope 定義を踏まえ、公開済み投稿のみを取得する正しい呼び出しはどれか。",
+    "code": "class Post extends Model\n{\n    public function scopePublished(Builder $query): void\n    {\n        $query->where('status', 'published');\n    }\n}",
+    "choices": [
+      { "id": "a", "text": "Post::published()->get();" },
+      { "id": "b", "text": "Post::scopePublished()->get();" },
+      { "id": "c", "text": "Post::query()->scope('published')->get();" },
+      { "id": "d", "text": "Post::newPublished()->get();" }
+    ],
+    "answer": "a",
+    "explanation": "scopeXxx メソッドは、先頭の scope を除いたダイナミックメソッド名（ここでは published()）として呼び出す。",
+    "wrong_reasons": {
+      "b": "scopePublished() という名前で直接呼び出すAPIではない。",
+      "c": "そのような scope() ヘルパは標準ではない。",
+      "d": "newPublished() は Local Scope の呼び出し規約にない。"
+    }
+  },
+  {
+    "id": "laravel-routing-001",
+    "domain": "laravel",
+    "area": "routing",
+    "tags": ["route-model-binding", "implicit-binding"],
+    "difficulty": 2,
+    "type": "single_choice",
+    "question": "次のルート定義において、コントローラへ Post モデルが注入される仕組みとして正しい説明はどれか。",
+    "code": "Route::get('/posts/{post}', [PostController::class, 'show']);\n\npublic function show(Post $post): View\n{\n    return view('posts.show', compact('post'));\n}",
+    "choices": [
+      { "id": "a", "text": "Implicit Route Model Binding により、{post} の値で Post を解決して注入する。" },
+      { "id": "b", "text": "Middleware が自動で Post::all() した結果から一致行を選ぶ。" },
+      { "id": "c", "text": "Blade が URL を解釈してモデルを生成する。" },
+      { "id": "d", "text": "Form Request が必ずモデルを解決してからコントローラへ渡す。" }
+    ],
+    "answer": "a",
+    "explanation": "ルートパラメータ名とタイプヒントされた Eloquent モデルが対応すると、Laravel は Implicit Route Model Binding で主キー（既定）からモデルを解決する。見つからない場合は 404 となる。",
+    "wrong_reasons": {
+      "b": "Middleware が Post::all() するわけではない。",
+      "c": "Blade はビュー層であり、ルートのモデル解決は行わない。",
+      "d": "Form Request は任意であり、Binding の本体ではない。"
+    }
+  },
+  {
+    "id": "laravel-routing-002",
+    "domain": "laravel",
+    "area": "routing",
+    "tags": ["middleware", "route-group"],
+    "difficulty": 2,
+    "type": "single_choice",
+    "question": "複数のルートに同一の認証 Middleware をまとめて適用する場合、Laravel で最も一般的な書き方はどれか。",
+    "choices": [
+      { "id": "a", "text": "Route::middleware('auth')->group(function () { /* routes */ });" },
+      { "id": "b", "text": "各コントローラのコンストラクタでのみ Middleware を登録し、ルート側では指定できない。" },
+      { "id": "c", "text": "Blade レイアウトに @middleware('auth') を記述する。" },
+      { "id": "d", "text": "vite.config.js に auth プラグインを追加する。" }
+    ],
+    "answer": "a",
+    "explanation": "Route::middleware()->group() により、グループ内のルートへ横断的に Middleware を適用できる。コントローラコンストラクタでの指定も可能だが、ルートグループがよく用いられる。",
+    "wrong_reasons": {
+      "b": "ルート側でも Middleware を指定できる。",
+      "c": "Blade にそのようなディレクティブは標準でない。",
+      "d": "フロントのビルド設定と認可は無関係である。"
+    }
+  },
+  {
     "id": "laravel-auth-001",
     "domain": "laravel",
     "area": "auth",
@@ -42,6 +132,51 @@
       "a": "Form Request の authorize は入口として有用だが、認可ロジックの置き場としては Policy の方が再利用・テストしやすい。",
       "c": "Middleware は横断的関心事向きであり、モデル単位の細かい認可には向かない。",
       "d": "@auth は認証状態の表示制御であり、認可（権限）の代替にはならない。"
+    }
+  },
+  {
+    "id": "laravel-auth-002",
+    "domain": "laravel",
+    "area": "auth",
+    "tags": ["sanctum", "api-token", "spa-auth"],
+    "difficulty": 2,
+    "type": "single_choice",
+    "question": "次のコードは First-Party SPA から Laravel API を呼ぶ認証準備の一部である。この処理の主な目的として正しいものはどれか。",
+    "code": "// SPA (axios)\nawait axios.get('/sanctum/csrf-cookie');\nawait axios.post('/login', { email, password });",
+    "choices": [
+      { "id": "a", "text": "CSRF Cookie を取得したうえでセッション認証を確立し、以降の同一オリジン API 呼び出しを保護する。" },
+      { "id": "b", "text": "Personal Access Token を必ず発行し、Authorization ヘッダ無しでは呼べなくする。" },
+      { "id": "c", "text": "OAuth2 の Authorization Code Flow を開始する。" },
+      { "id": "d", "text": "WebSocket の署名付き URL を発行する。" }
+    ],
+    "answer": "a",
+    "explanation": "Laravel Sanctum の SPA 認証では、まず /sanctum/csrf-cookie で CSRF 用 Cookie を取得し、ログイン後はセッション Cookie により API を認証する。",
+    "wrong_reasons": {
+      "b": "SPA Cookie 認証では必ずしも Personal Access Token を要するわけではない。",
+      "c": "この断片は OAuth2 Authorization Code Flow ではない。",
+      "d": "WebSocket 用 URL の発行とは無関係である。"
+    }
+  },
+  {
+    "id": "laravel-validation-001",
+    "domain": "laravel",
+    "area": "validation",
+    "tags": ["form-request", "validation"],
+    "difficulty": 2,
+    "type": "single_choice",
+    "question": "コントローラを薄く保ちつつ、複雑な入力検証と認可をまとめる場合に推奨される Laravel の仕組みはどれか。",
+    "choices": [
+      { "id": "a", "text": "Form Request クラス（authorize / rules）" },
+      { "id": "b", "text": "Eloquent Accessor のみ" },
+      { "id": "c", "text": "Vite の env バリデーション" },
+      { "id": "d", "text": "Migration の down メソッド" }
+    ],
+    "answer": "a",
+    "explanation": "Form Request に rules() と authorize() を置くことで、検証と認可を HTTP 入力の入口に集約でき、コントローラは成功した入力の処理に集中できる。",
+    "wrong_reasons": {
+      "b": "Accessor は属性の読み出し加工であり、リクエスト検証の代替ではない。",
+      "c": "フロントの環境変数検証とは別問題である。",
+      "d": "Migration の down はスキーマ巻き戻し用である。"
     }
   },
   {
@@ -65,6 +200,29 @@
       "b": "tries が設定されている場合、即 failed_jobs ではなく再試行が行われる。",
       "c": "$tries は再試行を含む最大試行回数である。",
       "d": "タイムアウトは $timeout（または worker の --timeout）で制御する。$backoff は待機間隔である。"
+    }
+  },
+  {
+    "id": "laravel-architecture-001",
+    "domain": "laravel",
+    "area": "architecture",
+    "tags": ["service-container", "dependency-injection", "request-lifecycle"],
+    "difficulty": 2,
+    "type": "single_choice",
+    "question": "次のコントローラにおいて、ReportGenerator がコンストラクタへ渡される主な仕組みとして正しいものはどれか。",
+    "code": "class ReportController extends Controller\n{\n    public function __construct(\n        private ReportGenerator $generator,\n    ) {}\n\n    public function __invoke(): Response\n    {\n        return response($this->generator->build());\n    }\n}",
+    "choices": [
+      { "id": "a", "text": "Service Container が型ヒントに基づき依存を解決し、コントローラを生成する（Dependency Injection）。" },
+      { "id": "b", "text": "Composer の autoload がコントローラ生成時に自動 new するだけで、コンテナは関与しない。" },
+      { "id": "c", "text": "Nginx が PHP-FPM に渡す前に依存を組み立てる。" },
+      { "id": "d", "text": "Vite がビルド時に依存グラフを埋め込む。" }
+    ],
+    "answer": "a",
+    "explanation": "Laravel はコントローラを Service Container 経由で解決する。コンストラクタの型ヒントをもとに依存（ReportGenerator）を自動注入する。",
+    "wrong_reasons": {
+      "b": "autoload はクラス読み込みであり、依存注入そのものではない。",
+      "c": "Web サーバは HTTP を渡すだけで、PHP の DI は行わない。",
+      "d": "Vite はフロント資産のバンドルであり、サーバ側 DI とは無関係である。"
     }
   }
 ]

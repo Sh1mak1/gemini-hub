@@ -30,7 +30,8 @@ class LearningSchedulerTest extends TestCase
             ->assertJsonPath('mode', 'balanced');
 
         $this->assertGreaterThan(0, count($response->json('questions')));
-        $this->assertLessThanOrEqual(3, count($response->json('questions')));
+        $this->assertLessThanOrEqual(10, count($response->json('questions')));
+        $this->assertCount(10, $response->json('questions'));
     }
 
     public function test_storing_attempt_updates_question_schedule(): void
