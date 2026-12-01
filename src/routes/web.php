@@ -45,6 +45,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->name('tasks.complete');
 
         Route::get('/learning', [LearningController::class, 'index'])->name('learning.index');
+        Route::post('/learning/api/sets', [LearningController::class, 'buildSet'])
+            ->name('learning.sets.build');
         Route::post('/learning/api/attempts', [LearningController::class, 'storeAttempt'])
             ->name('learning.attempts.store');
 

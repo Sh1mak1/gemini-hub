@@ -7,10 +7,12 @@ import {
     formatSavedAt,
     loadQuestionPack,
     loadSession,
+    loadTodaySet,
     pendingSyncCount,
     registerLearningServiceWorker,
     saveQuestionPack,
     saveSession,
+    saveTodaySet,
     warmLearningOfflineCache,
 } from '@/learning/offline';
 import { Head, Link } from '@inertiajs/react';
@@ -85,30 +87,69 @@ function StatusPill({ online, savedAt }) {
     );
 }
 
+function WeaknessPanel({ summary }) {
+    const weakTags = summary?.weak_tags ?? [];
+    const dueCount = summary?.due_count ?? 0;
+
+    return (
+        <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-950/60">
+            <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="font-semibold text-slate-800 dark:text-slate-100">
+                    復習状況
+                </span>
+                <span className="tabular-nums text-slate-600 dark:text-slate-300">
+                    期限到来 {dueCount}問
+                </span>
+            </div>
+            {weakTags.length > 0 ? (
+                <ul className="mt-3 space-y-1.5 text-sm text-slate-600 dark:text-slate-300">
+                    {weakTags.map((row) => (
+                        <li
+                            key={row.tag}
+                            className="flex items-center justify-between gap-3"
+                        >
+                            <span>{row.tag}</span>
+                            <span className="tabular-nums text-xs text-slate-500 dark:text-slate-400">
+                                正答率 {Math.round((row.accuracy ?? 0) * 100)}%
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            ) : (
+                <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+                    まだ弱点データがありません。解くほど精度が上がります。
+                </p>
+            )}
+        </div>
+    );
+}
+
 function Lobby({
     genres,
     selectedGenreId,
     onSelectGenre,
+    mode,
+    onSelectMode,
     onStart,
     onResume,
     canResume,
     online,
     savedAt,
+    summary,
+    starting,
+    defaultSetSize,
 }) {
     const selected = genres.find((genre) => genre.id === selectedGenreId);
 
     return (
         <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
-            <div className="flex items-start justify-between gap-3">
-                <div>
-                    <h2 className="text-xl font-bold text-slate-900 dark:text-slate-50 sm:text-2xl">
-                        ジャンルを選ぶ
-                    </h2>
-                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                        通勤中でも、一度読み込めば端末内で解けます。
-                    </p>
-                </div>
-            </div>
+            <h2 className="text-xl font-bold text-slate-900 dark:text-slate-50 sm:text-2xl">
+                ジャンルを選ぶ
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                期限到来と弱点タグを優先して、最大{defaultSetSize}
+                問のセットを組み立てます。
+            </p>
 
             <div className="mt-4">
                 <StatusPill online={online} savedAt={savedAt} />
@@ -155,6 +196,40 @@ function Lobby({
                 })}
             </div>
 
+            <div className="mt-5">
+                <WeaknessPanel summary={summary} />
+            </div>
+
+            <div className="mt-5 grid grid-cols-2 gap-2" role="radiogroup" aria-label="出題モード">
+                {[
+                    { id: 'balanced', label: '今日のセット', note: 'due + 新規' },
+                    { id: 'weakness', label: '弱点集中', note: '弱いタグ優先' },
+                ].map((item) => {
+                    const isSelected = mode === item.id;
+                    return (
+                        <button
+                            key={item.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            onClick={() => onSelectMode(item.id)}
+                            className={`rounded-2xl border px-3 py-3 text-left transition ${
+                                isSelected
+                                    ? 'border-indigo-500 bg-indigo-50 dark:border-indigo-400 dark:bg-indigo-950/40'
+                                    : 'border-slate-200 dark:border-slate-700'
+                            }`}
+                        >
+                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-50">
+                                {item.label}
+                            </div>
+                            <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                {item.note}
+                            </div>
+                        </button>
+                    );
+                })}
+            </div>
+
             <div className="mt-6 space-y-3">
                 {canResume && (
                     <button
@@ -168,10 +243,14 @@ function Lobby({
                 <button
                     type="button"
                     onClick={onStart}
-                    disabled={!selected?.available}
+                    disabled={!selected?.available || starting}
                     className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                    {selected?.available ? 'セットを開始する' : '問題準備中'}
+                    {starting
+                        ? 'セット作成中…'
+                        : selected?.available
+                          ? 'セットを開始する'
+                          : '問題準備中'}
                 </button>
             </div>
         </section>
@@ -314,6 +393,8 @@ function Result({
     answers,
     questions,
     genreLabel,
+    modeLabel,
+    breakdown,
     onRetry,
     online,
     syncState,
@@ -323,12 +404,12 @@ function Result({
     const missTags = useMemo(() => {
         const counts = new Map();
 
-        answers.forEach((item, index) => {
+        answers.forEach((item, answerIndex) => {
             if (item.correct) {
                 return;
             }
 
-            (questions[index]?.tags ?? []).forEach((tag) => {
+            (questions[answerIndex]?.tags ?? []).forEach((tag) => {
                 counts.set(tag, (counts.get(tag) ?? 0) + 1);
             });
         });
@@ -339,8 +420,8 @@ function Result({
     }, [answers, questions]);
 
     const syncMessage = {
-        syncing: 'サーバへ同期中…',
-        synced: 'サーバへ同期済み',
+        syncing: 'サーバへ同期中…（スケジュール更新含む）',
+        synced: 'サーバへ同期済み。次回の出題間隔を更新しました。',
         queued: online
             ? `同期待ち（端末に保存済み${pendingCount ? `・未送信 ${pendingCount}件` : ''}）`
             : `オフラインのため同期待ち（通信回復後に自動送信${pendingCount ? `・${pendingCount}件` : ''}）`,
@@ -351,6 +432,7 @@ function Result({
         <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
             <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
                 {genreLabel}
+                {modeLabel ? ` · ${modeLabel}` : ''}
             </p>
             <h2 className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-50">
                 結果
@@ -366,10 +448,17 @@ function Result({
                 %
             </p>
 
+            {breakdown && (
+                <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                    内訳: due {breakdown.due ?? 0} / 弱点 {breakdown.weak ?? 0} /
+                    新規 {breakdown.new ?? 0} / 補充 {breakdown.filler ?? 0}
+                </p>
+            )}
+
             {missTags.length > 0 && (
                 <div className="mt-6">
                     <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                        今回の弱点タグ（仮）
+                        今回の弱点タグ
                     </h3>
                     <ul className="mt-2 space-y-1 text-sm text-slate-600 dark:text-slate-300">
                         {missTags.map(([tag, count]) => (
@@ -432,7 +521,32 @@ function pickPack(serverGenres, serverQuestionsByGenre) {
     };
 }
 
-export default function Index({ genres: serverGenres, questionsByGenre: serverQuestionsByGenre }) {
+function localFallbackSet(questionsByGenre, genre, mode, size) {
+    const pool = [...(questionsByGenre[genre] ?? [])];
+    const sliced = pool.slice(0, size);
+    return {
+        mode,
+        genre,
+        size: sliced.length,
+        questions: sliced,
+        breakdown: {
+            due: 0,
+            weak: 0,
+            new: sliced.length,
+            filler: 0,
+        },
+        weak_tags: [],
+        due_count: 0,
+        offline_fallback: true,
+    };
+}
+
+export default function Index({
+    genres: serverGenres,
+    questionsByGenre: serverQuestionsByGenre,
+    summaries: serverSummaries = {},
+    defaultSetSize = 10,
+}) {
     const online = useOnline();
     const initialPack = useMemo(
         () => pickPack(serverGenres, serverQuestionsByGenre),
@@ -442,11 +556,16 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
     const [genres] = useState(initialPack.genres);
     const [questionsByGenre] = useState(initialPack.questionsByGenre);
     const [savedAt, setSavedAt] = useState(initialPack.savedAt ?? null);
+    const [summaries, setSummaries] = useState(serverSummaries);
     const [sessionAvailable, setSessionAvailable] = useState(false);
     const [clientUuid, setClientUuid] = useState(null);
     const [startedAt, setStartedAt] = useState(null);
     const [syncState, setSyncState] = useState('queued');
     const [pendingCount, setPendingCount] = useState(0);
+    const [mode, setMode] = useState('balanced');
+    const [starting, setStarting] = useState(false);
+    const [activeMode, setActiveMode] = useState('balanced');
+    const [breakdown, setBreakdown] = useState(null);
     const syncedClientUuidRef = useRef(null);
 
     const defaultGenreId =
@@ -465,6 +584,10 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
 
     const selectedGenre = genres.find((genre) => genre.id === selectedGenreId);
     const question = activeQuestions[index];
+    const selectedSummary = summaries?.[selectedGenreId] ?? {
+        due_count: 0,
+        weak_tags: [],
+    };
 
     useEffect(() => {
         registerLearningServiceWorker();
@@ -473,9 +596,9 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
             setPendingCount(pendingSyncCount());
         });
 
-        const hasServerQuestions = Object.values(serverQuestionsByGenre || {}).some(
-            (list) => Array.isArray(list) && list.length > 0,
-        );
+        const hasServerQuestions = Object.values(
+            serverQuestionsByGenre || {},
+        ).some((list) => Array.isArray(list) && list.length > 0);
         if (hasServerQuestions) {
             const nextSavedAt = saveQuestionPack(
                 serverGenres,
@@ -513,6 +636,8 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
             answers,
             clientUuid,
             startedAt,
+            mode: activeMode,
+            breakdown,
         });
     }, [
         phase,
@@ -524,6 +649,8 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
         answers,
         clientUuid,
         startedAt,
+        activeMode,
+        breakdown,
     ]);
 
     useEffect(() => {
@@ -538,6 +665,7 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
         const payload = {
             client_uuid: clientUuid,
             genre: selectedGenreId,
+            mode: activeMode,
             started_at: startedAt,
             finished_at: new Date().toISOString(),
             answers: answers.map((item, answerIndex) => ({
@@ -562,7 +690,45 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
                 setPendingCount(pendingSyncCount());
                 setSyncState('error');
             });
-    }, [phase, clientUuid, answers, selectedGenreId, startedAt, activeQuestions]);
+    }, [
+        phase,
+        clientUuid,
+        answers,
+        selectedGenreId,
+        startedAt,
+        activeQuestions,
+        activeMode,
+    ]);
+
+    const beginWithSet = (set) => {
+        const nextQuestions = set.questions ?? [];
+        if (!nextQuestions.length) {
+            return;
+        }
+
+        saveTodaySet(set);
+        setActiveQuestions(nextQuestions);
+        setBreakdown(set.breakdown ?? null);
+        setActiveMode(set.mode ?? mode);
+        setPhase(PHASE.quiz);
+        setIndex(0);
+        setSelected(null);
+        setRevealed(false);
+        setAnswers([]);
+        setClientUuid(createClientUuid());
+        setStartedAt(new Date().toISOString());
+        setSyncState('queued');
+        setSessionAvailable(true);
+        if (set.weak_tags || typeof set.due_count === 'number') {
+            setSummaries((prev) => ({
+                ...prev,
+                [set.genre]: {
+                    due_count: set.due_count ?? prev?.[set.genre]?.due_count ?? 0,
+                    weak_tags: set.weak_tags ?? prev?.[set.genre]?.weak_tags ?? [],
+                },
+            }));
+        }
+    };
 
     const resetQuiz = () => {
         clearSession();
@@ -576,29 +742,61 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
         setClientUuid(null);
         setStartedAt(null);
         setSyncState('queued');
+        setBreakdown(null);
         syncedClientUuidRef.current = null;
     };
 
-    const startQuiz = () => {
-        if (!selectedGenreId || !selectedGenre?.available) {
+    const startQuiz = async () => {
+        if (!selectedGenreId || !selectedGenre?.available || starting) {
             return;
         }
 
-        const nextQuestions = questionsByGenre[selectedGenreId] ?? [];
-        if (!nextQuestions.length) {
-            return;
-        }
+        setStarting(true);
+        try {
+            if (online) {
+                const response = await window.axios.post(
+                    route('learning.sets.build'),
+                    {
+                        genre: selectedGenreId,
+                        mode,
+                        size: defaultSetSize,
+                    },
+                );
+                beginWithSet(response.data);
+                return;
+            }
 
-        setActiveQuestions(nextQuestions);
-        setPhase(PHASE.quiz);
-        setIndex(0);
-        setSelected(null);
-        setRevealed(false);
-        setAnswers([]);
-        setClientUuid(createClientUuid());
-        setStartedAt(new Date().toISOString());
-        setSyncState('queued');
-        setSessionAvailable(true);
+            const cached = loadTodaySet(selectedGenreId, mode);
+            if (cached?.questions?.length) {
+                beginWithSet(cached);
+                return;
+            }
+
+            beginWithSet(
+                localFallbackSet(
+                    questionsByGenre,
+                    selectedGenreId,
+                    mode,
+                    defaultSetSize,
+                ),
+            );
+        } catch (error) {
+            const cached = loadTodaySet(selectedGenreId, mode);
+            if (cached?.questions?.length) {
+                beginWithSet(cached);
+                return;
+            }
+            beginWithSet(
+                localFallbackSet(
+                    questionsByGenre,
+                    selectedGenreId,
+                    mode,
+                    defaultSetSize,
+                ),
+            );
+        } finally {
+            setStarting(false);
+        }
     };
 
     const resumeQuiz = () => {
@@ -616,6 +814,8 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
         setAnswers(session.answers ?? []);
         setClientUuid(session.clientUuid ?? createClientUuid());
         setStartedAt(session.startedAt ?? new Date().toISOString());
+        setActiveMode(session.mode ?? 'balanced');
+        setBreakdown(session.breakdown ?? null);
         setPhase(session.phase === PHASE.result ? PHASE.result : PHASE.quiz);
     };
 
@@ -680,11 +880,16 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
                             genres={genres}
                             selectedGenreId={selectedGenreId}
                             onSelectGenre={setSelectedGenreId}
+                            mode={mode}
+                            onSelectMode={setMode}
                             onStart={startQuiz}
                             onResume={resumeQuiz}
                             canResume={sessionAvailable}
                             online={online}
                             savedAt={savedAt}
+                            summary={selectedSummary}
+                            starting={starting}
+                            defaultSetSize={defaultSetSize}
                         />
                     )}
 
@@ -706,6 +911,12 @@ export default function Index({ genres: serverGenres, questionsByGenre: serverQu
                             answers={answers}
                             questions={activeQuestions}
                             genreLabel={selectedGenre?.label ?? ''}
+                            modeLabel={
+                                activeMode === 'weakness'
+                                    ? '弱点集中'
+                                    : '今日のセット'
+                            }
+                            breakdown={breakdown}
                             onRetry={resetQuiz}
                             online={online}
                             syncState={syncState}

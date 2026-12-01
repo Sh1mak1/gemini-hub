@@ -1,6 +1,7 @@
 const PACK_KEY = 'learning.questionPack.v1';
 const SESSION_KEY = 'learning.session.v1';
 const SYNC_QUEUE_KEY = 'learning.syncQueue.v1';
+const TODAY_SET_KEY = 'learning.todaySet.v1';
 const CACHE_NAME = 'gemini-learning-v3';
 
 const PACK_URLS = [
@@ -282,4 +283,40 @@ export function createClientUuid() {
         return window.crypto.randomUUID();
     }
     return `attempt-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+export function saveTodaySet(set) {
+    try {
+        window.localStorage.setItem(
+            TODAY_SET_KEY,
+            JSON.stringify({
+                ...set,
+                savedAt: new Date().toISOString(),
+            }),
+        );
+    } catch (error) {
+        // Ignore.
+    }
+}
+
+export function loadTodaySet(genre, mode) {
+    try {
+        const raw = window.localStorage.getItem(TODAY_SET_KEY);
+        if (!raw) {
+            return null;
+        }
+        const parsed = JSON.parse(raw);
+        if (!parsed?.questions?.length) {
+            return null;
+        }
+        if (genre && parsed.genre !== genre) {
+            return null;
+        }
+        if (mode && parsed.mode !== mode) {
+            return null;
+        }
+        return parsed;
+    } catch (error) {
+        return null;
+    }
 }

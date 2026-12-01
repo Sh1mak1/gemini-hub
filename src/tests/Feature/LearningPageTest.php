@@ -55,6 +55,8 @@ class LearningPageTest extends TestCase
                 ->has('questionsByGenre.all', 3)
                 ->where('questionsByGenre.laravel.0.id', 'laravel-eloquent-001')
                 ->has('packVersion')
+                ->has('summaries')
+                ->has('defaultSetSize')
             );
     }
 }
