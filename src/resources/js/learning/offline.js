@@ -2,7 +2,7 @@ const PACK_KEY = 'learning.questionPack.v1';
 const SESSION_KEY = 'learning.session.v1';
 const SYNC_QUEUE_KEY = 'learning.syncQueue.v1';
 const TODAY_SET_KEY = 'learning.todaySet.v1';
-const CACHE_NAME = 'gemini-learning-v3';
+const CACHE_NAME = 'gemini-learning-v4';
 
 const PACK_URLS = [
     '/learning/packs/catalog.json',
@@ -149,6 +149,20 @@ export async function registerLearningServiceWorker() {
             '/sw-learning.js',
             { scope: '/' },
         );
+
+        // Drop old learning caches that used to inject offline HTML into /learning.
+        const keys = await caches.keys();
+        await Promise.all(
+            keys
+                .filter(
+                    (key) =>
+                        key.startsWith('gemini-learning-') &&
+                        key !== CACHE_NAME,
+                )
+                .map((key) => caches.delete(key)),
+        );
+
+        await registration.update();
         return registration;
     } catch (error) {
         return null;

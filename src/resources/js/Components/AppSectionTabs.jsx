@@ -9,7 +9,8 @@ const TABS = [
     {
         key: 'learning',
         label: '学習',
-        href: () => route('learning.index'),
+        href: () => '/learning',
+        external: true,
     },
     {
         key: 'story',

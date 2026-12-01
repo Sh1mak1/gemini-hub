@@ -21,7 +21,8 @@ export default function AuthenticatedLayout({ header, children }) {
         ]
         : [
             { href: route('tasks.index'), label: 'タスク', active: route().current('tasks.*') },
-            { href: route('learning.index'), label: '学習', active: route().current('learning.*') },
+            // Full page load avoids stale SW/Inertia traps around /learning.
+            { href: '/learning', label: '学習', active: route().current('learning.*'), external: true },
             { href: route('story.ui'), label: 'Story', active: false, external: true },
             { href: route('debug.logs'), label: 'ログ', active: route().current('debug.logs') },
             { href: route('debug.database'), label: 'DB', active: route().current('debug.database') },

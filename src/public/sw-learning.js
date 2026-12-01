@@ -1,5 +1,8 @@
-/* Learning offline cache: packs, build assets, /learning shell, offline fallback. */
-const CACHE = 'gemini-learning-v3';
+/* Learning offline cache.
+ * Important: never substitute /learning-offline.html into the /learning URL.
+ * That trapped users who clicked 学習 and thought the menu was broken.
+ */
+const CACHE = 'gemini-learning-v4';
 const PRECACHE = [
     '/learning/packs/laravel.json',
     '/learning/packs/react.json',
@@ -43,6 +46,19 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
     const data = event.data || {};
+    if (data.type === 'CLEAR_LEARNING_CACHE') {
+        event.waitUntil(
+            caches.keys().then((keys) =>
+                Promise.all(
+                    keys
+                        .filter((key) => key.startsWith('gemini-learning-'))
+                        .map((key) => caches.delete(key)),
+                ),
+            ),
+        );
+        return;
+    }
+
     if (data.type !== 'WARM_URLS' || !Array.isArray(data.urls)) {
         return;
     }
@@ -58,7 +74,7 @@ self.addEventListener('message', (event) => {
     );
 });
 
-async function networkFirst(request, fallbackUrl) {
+async function networkFirst(request) {
     const cache = await caches.open(CACHE);
 
     try {
@@ -68,32 +84,35 @@ async function networkFirst(request, fallbackUrl) {
         }
         return fresh;
     } catch (error) {
-        const cached = await cache.match(request);
+        const cached = await cache.match(request, { ignoreSearch: true });
         if (cached) {
             return cached;
-        }
-        if (fallbackUrl) {
-            const fallback = await cache.match(fallbackUrl);
-            if (fallback) {
-                return fallback;
-            }
         }
         throw error;
     }
 }
 
-async function cacheFirst(request) {
+async function networkFirstPack(request) {
     const cache = await caches.open(CACHE);
-    const cached = await cache.match(request);
+
+    try {
+        const fresh = await fetch(request);
+        if (fresh && fresh.ok) {
+            cache.put(request, fresh.clone());
+        }
+        if (fresh) {
+            return fresh;
+        }
+    } catch (error) {
+        // fall through to cache
+    }
+
+    const cached = await cache.match(request, { ignoreSearch: true });
     if (cached) {
         return cached;
     }
 
-    const fresh = await fetch(request);
-    if (fresh && fresh.ok) {
-        cache.put(request, fresh.clone());
-    }
-    return fresh;
+    return fetch(request);
 }
 
 self.addEventListener('fetch', (event) => {
@@ -107,24 +126,46 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    if (url.pathname === '/learning' || url.pathname.startsWith('/learning/')) {
-        if (url.pathname.startsWith('/learning/packs/')) {
-            event.respondWith(cacheFirst(request));
-            return;
-        }
-        if (url.pathname.startsWith('/learning/api/')) {
-            return;
-        }
-        event.respondWith(networkFirst(request, '/learning-offline.html'));
+    // Packs: prefer network so question updates are not stuck, cache as fallback.
+    if (url.pathname.startsWith('/learning/packs/')) {
+        event.respondWith(networkFirstPack(request));
+        return;
+    }
+
+    // API must always hit the network.
+    if (url.pathname.startsWith('/learning/api/')) {
+        return;
+    }
+
+    // Main Learning app shell. On total failure, redirect to the offline page
+    // instead of returning its HTML under the /learning URL.
+    if (url.pathname === '/learning') {
+        event.respondWith(
+            (async () => {
+                try {
+                    return await networkFirst(request);
+                } catch (error) {
+                    const cached = await caches.open(CACHE).then((cache) =>
+                        cache.match('/learning', { ignoreSearch: true }),
+                    );
+                    if (cached) {
+                        return cached;
+                    }
+                    return Response.redirect(
+                        new URL('/learning-offline.html', url.origin).href,
+                        302,
+                    );
+                }
+            })(),
+        );
         return;
     }
 
     if (url.pathname === '/learning-offline.html') {
-        event.respondWith(cacheFirst(request));
+        event.respondWith(networkFirstPack(request));
         return;
     }
 
-    if (url.pathname.startsWith('/build/')) {
-        event.respondWith(cacheFirst(request));
-    }
+    // Do not cache-first all /build assets globally; it breaks deploys.
+    // Only warm-listed assets are cached via WARM_URLS / warmLearningOfflineCache.
 });
