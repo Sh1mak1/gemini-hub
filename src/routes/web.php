@@ -45,10 +45,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->name('tasks.complete');
 
         Route::get('/learning', [LearningController::class, 'index'])->name('learning.index');
+        Route::get('/learning/ai', [LearningController::class, 'aiIndex'])->name('learning.ai.index');
+        Route::get('/learning/ai/{learningAiQuestion}', [LearningController::class, 'aiShow'])
+            ->whereNumber('learningAiQuestion')
+            ->name('learning.ai.show');
+        Route::delete('/learning/ai/{learningAiQuestion}', [LearningController::class, 'destroyAi'])
+            ->whereNumber('learningAiQuestion')
+            ->name('learning.ai.destroy');
         Route::post('/learning/api/sets', [LearningController::class, 'buildSet'])
             ->name('learning.sets.build');
         Route::post('/learning/api/attempts', [LearningController::class, 'storeAttempt'])
             ->name('learning.attempts.store');
+        Route::post('/learning/api/reset', [LearningController::class, 'resetProgress'])
+            ->name('learning.reset');
+        Route::post('/learning/api/ai-questions', [LearningController::class, 'askAi'])
+            ->name('learning.ai.ask');
 
         Route::get('/debug/logs', [DebugController::class, 'logs'])->name('debug.logs');
         Route::get('/debug/logs/entries', [DebugController::class, 'logEntries'])->name('debug.logs.entries');

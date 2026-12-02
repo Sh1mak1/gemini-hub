@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\LearningAiQuestion;
 use App\Models\LearningAttempt;
 use App\Models\LearningAttemptAnswer;
+use App\Models\LearningQuestionSchedule;
+use App\Services\Learning\LearningAiTutorService;
 use App\Services\Learning\LearningQuestionBank;
 use App\Services\Learning\LearningScheduler;
 use App\Services\Learning\LearningSetBuilder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -34,6 +38,11 @@ class LearningController extends Controller
             'packVersion' => $bank->version(),
             'summaries' => $summaries,
             'defaultSetSize' => LearningSetBuilder::DEFAULT_SIZE,
+            'aiUnreadCount' => LearningAiQuestion::query()
+                ->where('user_id', $userId)
+                ->whereNull('read_at')
+                ->where('status', LearningAiQuestion::STATUS_DONE)
+                ->count(),
         ]);
     }
 
@@ -70,7 +79,7 @@ class LearningController extends Controller
             'finished_at' => ['nullable', 'date'],
             'answers' => ['required', 'array', 'min:1'],
             'answers.*.question_id' => ['required', 'string', 'max:120'],
-            'answers.*.choice_id' => ['required', 'string', 'max:8'],
+            'answers.*.choice_id' => ['required', 'string', 'max:16'],
             'answers.*.is_correct' => ['required', 'boolean'],
             'answers.*.tags' => ['nullable', 'array'],
             'answers.*.tags.*' => ['string', 'max:64'],
@@ -144,5 +153,109 @@ class LearningController extends Controller
             'id' => $attempt->id,
             'deduped' => false,
         ], 201);
+    }
+
+    public function resetProgress(Request $request): JsonResponse
+    {
+        $userId = (int) $request->user()->id;
+
+        DB::transaction(function () use ($userId) {
+            LearningAttempt::query()->where('user_id', $userId)->delete();
+            LearningQuestionSchedule::query()->where('user_id', $userId)->delete();
+            LearningAiQuestion::query()->where('user_id', $userId)->delete();
+        });
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function aiIndex(Request $request): Response
+    {
+        $items = LearningAiQuestion::query()
+            ->where('user_id', $request->user()->id)
+            ->latest()
+            ->get()
+            ->map(fn (LearningAiQuestion $item) => $this->aiSummary($item));
+
+        return Inertia::render('Learning/AiIndex', [
+            'items' => $items,
+        ]);
+    }
+
+    public function aiShow(Request $request, LearningAiQuestion $learningAiQuestion): Response
+    {
+        abort_unless($learningAiQuestion->user_id === $request->user()->id, 404);
+
+        if ($learningAiQuestion->status === LearningAiQuestion::STATUS_DONE && $learningAiQuestion->read_at === null) {
+            $learningAiQuestion->forceFill(['read_at' => now()])->save();
+        }
+
+        return Inertia::render('Learning/AiShow', [
+            'item' => $this->aiDetail($learningAiQuestion->fresh()),
+        ]);
+    }
+
+    public function askAi(
+        Request $request,
+        LearningAiTutorService $tutor,
+    ): JsonResponse {
+        $data = $request->validate([
+            'question_id' => ['nullable', 'string', 'max:120'],
+            'domain' => ['nullable', 'string', 'max:32'],
+            'question_text' => ['required', 'string', 'max:5000'],
+            'code' => ['nullable', 'string', 'max:8000'],
+            'explanation' => ['nullable', 'string', 'max:8000'],
+            'user_prompt' => ['required', 'string', 'max:4000'],
+        ]);
+
+        $record = $tutor->ask((int) $request->user()->id, $data);
+
+        return response()->json([
+            'ok' => $record->status === LearningAiQuestion::STATUS_DONE,
+            'item' => $this->aiDetail($record),
+        ], $record->status === LearningAiQuestion::STATUS_DONE ? 201 : 422);
+    }
+
+    public function destroyAi(
+        Request $request,
+        LearningAiQuestion $learningAiQuestion,
+    ): RedirectResponse {
+        abort_unless($learningAiQuestion->user_id === $request->user()->id, 404);
+        $learningAiQuestion->delete();
+
+        return redirect()
+            ->route('learning.ai.index')
+            ->with('success', 'AI回答を削除しました。');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function aiSummary(LearningAiQuestion $item): array
+    {
+        return [
+            'id' => $item->id,
+            'question_id' => $item->question_id,
+            'domain' => $item->domain,
+            'question_text' => $item->question_text,
+            'user_prompt' => $item->user_prompt,
+            'status' => $item->status,
+            'read_at' => $item->read_at?->toIso8601String(),
+            'created_at' => $item->created_at?->toIso8601String(),
+            'preview' => mb_substr((string) ($item->ai_answer ?? $item->error_message ?? ''), 0, 120),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function aiDetail(LearningAiQuestion $item): array
+    {
+        return [
+            ...$this->aiSummary($item),
+            'code' => $item->code,
+            'explanation' => $item->explanation,
+            'ai_answer' => $item->ai_answer,
+            'error_message' => $item->error_message,
+        ];
     }
 }

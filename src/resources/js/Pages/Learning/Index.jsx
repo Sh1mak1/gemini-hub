@@ -1,5 +1,6 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import {
+    clearLocalLearningData,
     clearSession,
     createClientUuid,
     enqueueAttemptSync,
@@ -15,8 +16,17 @@ import {
     saveTodaySet,
     warmLearningOfflineCache,
 } from '@/learning/offline';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+
+function shuffleChoices(choices) {
+    const next = [...(choices ?? [])];
+    for (let i = next.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [next[i], next[j]] = [next[j], next[i]];
+    }
+    return next;
+}
 
 const PHASE = {
     lobby: 'lobby',
@@ -138,6 +148,9 @@ function Lobby({
     summary,
     starting,
     defaultSetSize,
+    onResetProgress,
+    resetting,
+    aiUnreadCount,
 }) {
     const selected = genres.find((genre) => genre.id === selectedGenreId);
 
@@ -252,6 +265,21 @@ function Lobby({
                           ? 'セットを開始する'
                           : '問題準備中'}
                 </button>
+                <Link
+                    href={route('learning.ai.index')}
+                    className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                >
+                    AI回答一覧
+                    {aiUnreadCount > 0 ? `（未読 ${aiUnreadCount}）` : ''}
+                </Link>
+                <button
+                    type="button"
+                    onClick={onResetProgress}
+                    disabled={resetting}
+                    className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl border border-rose-300 bg-white px-4 py-3 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50 dark:border-rose-700 dark:bg-slate-950 dark:text-rose-300"
+                >
+                    {resetting ? 'リセット中…' : '学習状況をリセット'}
+                </button>
             </div>
         </section>
     );
@@ -265,11 +293,24 @@ function Quiz({
     revealed,
     onSelect,
     onConfirm,
+    onUnknown,
     onNext,
+    onAskAi,
+    askingAi,
+    aiPrompt,
+    onAiPromptChange,
+    showAiForm,
+    onToggleAiForm,
+    aiMessage,
 }) {
     const isLast = index + 1 >= total;
-    const correct = selected === question.answer;
+    const isUnknown = selected === 'unknown';
+    const correct = !isUnknown && selected === question.answer;
     const progress = Math.round(((index + (revealed ? 1 : 0)) / total) * 100);
+    const shuffledChoices = useMemo(
+        () => shuffleChoices(question.choices),
+        [question.id],
+    );
 
     return (
         <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -303,7 +344,7 @@ function Quiz({
                 )}
 
                 <div className="space-y-3" role="radiogroup" aria-label="選択肢">
-                    {question.choices.map((choice) => {
+                    {shuffledChoices.map((choice, choiceIndex) => {
                         const isSelected = selected === choice.id;
                         const isAnswer = choice.id === question.answer;
                         let stateClass =
@@ -322,7 +363,7 @@ function Quiz({
 
                         return (
                             <button
-                                key={choice.id}
+                                key={`${question.id}-${choice.id}`}
                                 type="button"
                                 role="radio"
                                 aria-checked={isSelected}
@@ -331,7 +372,7 @@ function Quiz({
                                 className={`flex min-h-14 w-full items-start gap-3 rounded-2xl border px-4 py-3.5 text-left transition disabled:cursor-default ${stateClass}`}
                             >
                                 <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white dark:bg-slate-100 dark:text-slate-900">
-                                    {choiceLetter(choice.id)}
+                                    {choiceLetter(String.fromCharCode(97 + choiceIndex))}
                                 </span>
                                 <span className="text-sm leading-relaxed text-slate-800 dark:text-slate-100 sm:text-[15px]">
                                     {choice.text}
@@ -350,31 +391,79 @@ function Quiz({
                         }`}
                     >
                         <p className="font-semibold">
-                            {correct ? '正解' : '不正解'}
+                            {correct ? '正解' : isUnknown ? 'わからない' : '不正解'}
                         </p>
                         <p className="mt-2 text-slate-700 dark:text-slate-200">
                             {question.explanation}
                         </p>
-                        {!correct && question.wrong_reasons?.[selected] && (
-                            <p className="mt-2 text-slate-600 dark:text-slate-300">
-                                選択した答えについて:{' '}
-                                {question.wrong_reasons[selected]}
-                            </p>
-                        )}
+                        {!correct &&
+                            !isUnknown &&
+                            question.wrong_reasons?.[selected] && (
+                                <p className="mt-2 text-slate-600 dark:text-slate-300">
+                                    選択した答えについて:{' '}
+                                    {question.wrong_reasons[selected]}
+                                </p>
+                            )}
+
+                        <div className="mt-4 space-y-3">
+                            <button
+                                type="button"
+                                onClick={onToggleAiForm}
+                                className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-indigo-300 bg-white px-3 py-2 text-sm font-semibold text-indigo-700 dark:border-indigo-700 dark:bg-slate-950 dark:text-indigo-200"
+                            >
+                                {showAiForm ? 'AI入力を閉じる' : 'AIに聞く'}
+                            </button>
+
+                            {showAiForm && (
+                                <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-950">
+                                    <textarea
+                                        value={aiPrompt}
+                                        onChange={(event) =>
+                                            onAiPromptChange(event.target.value)
+                                        }
+                                        rows={4}
+                                        placeholder="ここが分からない、もっと具体例が欲しい、など"
+                                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={onAskAi}
+                                        disabled={askingAi || !aiPrompt.trim()}
+                                        className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-indigo-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                                    >
+                                        {askingAi ? '送信中…' : 'Geminiに聞く'}
+                                    </button>
+                                    {aiMessage && (
+                                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                                            {aiMessage}
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
                     </div>
                 )}
             </div>
 
-            <div className="sticky bottom-0 border-t border-slate-200 bg-white/95 p-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div className="sticky bottom-0 space-y-2 border-t border-slate-200 bg-white/95 p-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 pb-[max(1rem,env(safe-area-inset-bottom))]">
                 {!revealed ? (
-                    <button
-                        type="button"
-                        onClick={onConfirm}
-                        disabled={!selected}
-                        className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                        回答する
-                    </button>
+                    <>
+                        <button
+                            type="button"
+                            onClick={onConfirm}
+                            disabled={!selected}
+                            className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            回答する
+                        </button>
+                        <button
+                            type="button"
+                            onClick={onUnknown}
+                            className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+                        >
+                            わからない
+                        </button>
+                    </>
                 ) : (
                     <button
                         type="button"
@@ -546,6 +635,7 @@ export default function Index({
     questionsByGenre: serverQuestionsByGenre,
     summaries: serverSummaries = {},
     defaultSetSize = 10,
+    aiUnreadCount: initialAiUnreadCount = 0,
 }) {
     const online = useOnline();
     const initialPack = useMemo(
@@ -566,6 +656,12 @@ export default function Index({
     const [starting, setStarting] = useState(false);
     const [activeMode, setActiveMode] = useState('balanced');
     const [breakdown, setBreakdown] = useState(null);
+    const [resetting, setResetting] = useState(false);
+    const [aiUnreadCount, setAiUnreadCount] = useState(initialAiUnreadCount);
+    const [showAiForm, setShowAiForm] = useState(false);
+    const [aiPrompt, setAiPrompt] = useState('');
+    const [askingAi, setAskingAi] = useState(false);
+    const [aiMessage, setAiMessage] = useState('');
     const syncedClientUuidRef = useRef(null);
 
     const defaultGenreId =
@@ -834,6 +930,30 @@ export default function Index({
             },
         ]);
         setRevealed(true);
+        setShowAiForm(false);
+        setAiPrompt('');
+        setAiMessage('');
+    };
+
+    const markUnknown = () => {
+        if (!question || revealed) {
+            return;
+        }
+
+        setSelected('unknown');
+        setAnswers((prev) => [
+            ...prev,
+            {
+                questionId: question.id,
+                choiceId: 'unknown',
+                correct: false,
+                answeredAt: new Date().toISOString(),
+            },
+        ]);
+        setRevealed(true);
+        setShowAiForm(false);
+        setAiPrompt('');
+        setAiMessage('');
     };
 
     const goNext = () => {
@@ -845,6 +965,82 @@ export default function Index({
         setIndex((prev) => prev + 1);
         setSelected(null);
         setRevealed(false);
+        setShowAiForm(false);
+        setAiPrompt('');
+        setAiMessage('');
+    };
+
+    const resetProgress = async () => {
+        if (resetting) {
+            return;
+        }
+        if (
+            !window.confirm(
+                '学習状況（正誤・スケジュール・AI回答）をすべてリセットしますか？',
+            )
+        ) {
+            return;
+        }
+
+        setResetting(true);
+        try {
+            await window.axios.post(route('learning.reset'));
+            clearLocalLearningData();
+            clearSession();
+            setSummaries({
+                laravel: { due_count: 0, weak_tags: [] },
+                react: { due_count: 0, weak_tags: [] },
+                aws: { due_count: 0, weak_tags: [] },
+                all: { due_count: 0, weak_tags: [] },
+            });
+            setSessionAvailable(false);
+            setAiUnreadCount(0);
+            setPhase(PHASE.lobby);
+            setActiveQuestions([]);
+            setAnswers([]);
+            setPendingCount(0);
+            syncedClientUuidRef.current = null;
+            router.reload({ only: ['summaries', 'aiUnreadCount'] });
+        } catch (error) {
+            window.alert('リセットに失敗しました。通信状況を確認してください。');
+        } finally {
+            setResetting(false);
+        }
+    };
+
+    const askAi = async () => {
+        if (!question || askingAi || !aiPrompt.trim()) {
+            return;
+        }
+
+        setAskingAi(true);
+        setAiMessage('');
+        try {
+            const response = await window.axios.post(route('learning.ai.ask'), {
+                question_id: question.id,
+                domain: question.domain ?? null,
+                question_text: question.question,
+                code: question.code ?? null,
+                explanation: question.explanation ?? null,
+                user_prompt: aiPrompt.trim(),
+            });
+
+            if (response.data?.ok) {
+                setAiMessage('AI回答を保存しました。一覧から確認できます。');
+                setAiUnreadCount((prev) => prev + 1);
+                setShowAiForm(false);
+                setAiPrompt('');
+            } else {
+                setAiMessage(
+                    response.data?.item?.error_message ||
+                        'AI回答の生成に失敗しました。',
+                );
+            }
+        } catch (error) {
+            setAiMessage('AIへの送信に失敗しました。通信状況を確認してください。');
+        } finally {
+            setAskingAi(false);
+        }
     };
 
     return (
@@ -867,12 +1063,21 @@ export default function Index({
                                 学習
                             </h1>
                         </div>
-                        <Link
-                            href={route('tasks.index')}
-                            className="inline-flex min-h-10 items-center rounded-xl border border-slate-200 px-3 text-sm font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200"
-                        >
-                            タスクへ
-                        </Link>
+                        <div className="flex items-center gap-2">
+                            <Link
+                                href={route('learning.ai.index')}
+                                className="inline-flex min-h-10 items-center rounded-xl border border-slate-200 px-3 text-sm font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                            >
+                                AI
+                                {aiUnreadCount > 0 ? ` ${aiUnreadCount}` : ''}
+                            </Link>
+                            <Link
+                                href={route('tasks.index')}
+                                className="inline-flex min-h-10 items-center rounded-xl border border-slate-200 px-3 text-sm font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                            >
+                                タスクへ
+                            </Link>
+                        </div>
                     </div>
 
                     {phase === PHASE.lobby && (
@@ -890,6 +1095,9 @@ export default function Index({
                             summary={selectedSummary}
                             starting={starting}
                             defaultSetSize={defaultSetSize}
+                            onResetProgress={resetProgress}
+                            resetting={resetting}
+                            aiUnreadCount={aiUnreadCount}
                         />
                     )}
 
@@ -902,7 +1110,15 @@ export default function Index({
                             revealed={revealed}
                             onSelect={setSelected}
                             onConfirm={confirmAnswer}
+                            onUnknown={markUnknown}
                             onNext={goNext}
+                            onAskAi={askAi}
+                            askingAi={askingAi}
+                            aiPrompt={aiPrompt}
+                            onAiPromptChange={setAiPrompt}
+                            showAiForm={showAiForm}
+                            onToggleAiForm={() => setShowAiForm((prev) => !prev)}
+                            aiMessage={aiMessage}
                         />
                     )}
 

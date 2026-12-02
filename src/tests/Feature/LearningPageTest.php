@@ -57,6 +57,7 @@ class LearningPageTest extends TestCase
                 ->has('packVersion')
                 ->has('summaries')
                 ->has('defaultSetSize')
+                ->where('aiUnreadCount', 0)
             );
     }
 }

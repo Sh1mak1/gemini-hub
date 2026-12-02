@@ -299,6 +299,17 @@ export function createClientUuid() {
     return `attempt-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+export function clearLocalLearningData() {
+    try {
+        window.localStorage.removeItem(PACK_KEY);
+        window.localStorage.removeItem(SESSION_KEY);
+        window.localStorage.removeItem(SYNC_QUEUE_KEY);
+        window.localStorage.removeItem(TODAY_SET_KEY);
+    } catch (error) {
+        // Ignore.
+    }
+}
+
 export function saveTodaySet(set) {
     try {
         window.localStorage.setItem(
