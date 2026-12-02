@@ -2,12 +2,12 @@
  * Important: never substitute /learning-offline.html into the /learning URL.
  * That trapped users who clicked 学習 and thought the menu was broken.
  */
-const CACHE = 'gemini-learning-v4';
+const CACHE = 'gemini-learning-v5';
 const PRECACHE = [
-    '/learning/packs/laravel.json',
-    '/learning/packs/react.json',
-    '/learning/packs/aws.json',
-    '/learning/packs/catalog.json',
+    '/learning-packs/laravel.json',
+    '/learning-packs/react.json',
+    '/learning-packs/aws.json',
+    '/learning-packs/catalog.json',
     '/learning-offline.html',
     '/sw-learning.js',
 ];
@@ -127,7 +127,7 @@ self.addEventListener('fetch', (event) => {
     }
 
     // Packs: prefer network so question updates are not stuck, cache as fallback.
-    if (url.pathname.startsWith('/learning/packs/')) {
+    if (url.pathname.startsWith('/learning-packs/')) {
         event.respondWith(networkFirstPack(request));
         return;
     }

@@ -113,10 +113,10 @@
 
       try {
         const [catalog, laravel, react, aws] = await Promise.all([
-          fetch('/learning/packs/catalog.json').then((r) => r.json()),
-          fetch('/learning/packs/laravel.json').then((r) => r.json()),
-          fetch('/learning/packs/react.json').then((r) => r.json()),
-          fetch('/learning/packs/aws.json').then((r) => r.json()),
+          fetch('/learning-packs/catalog.json').then((r) => r.json()),
+          fetch('/learning-packs/laravel.json').then((r) => r.json()),
+          fetch('/learning-packs/react.json').then((r) => r.json()),
+          fetch('/learning-packs/aws.json').then((r) => r.json()),
         ]);
         genres = catalog.genres || genres;
         questionsByGenre = {

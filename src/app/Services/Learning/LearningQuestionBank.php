@@ -102,7 +102,7 @@ class LearningQuestionBank
 
     private function domainPath(string $domain): string
     {
-        return public_path("learning/packs/{$domain}.json");
+        return public_path("learning-packs/{$domain}.json");
     }
 
     /**

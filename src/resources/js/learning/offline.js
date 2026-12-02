@@ -2,13 +2,13 @@ const PACK_KEY = 'learning.questionPack.v1';
 const SESSION_KEY = 'learning.session.v1';
 const SYNC_QUEUE_KEY = 'learning.syncQueue.v1';
 const TODAY_SET_KEY = 'learning.todaySet.v1';
-const CACHE_NAME = 'gemini-learning-v4';
+const CACHE_NAME = 'gemini-learning-v5';
 
 const PACK_URLS = [
-    '/learning/packs/catalog.json',
-    '/learning/packs/laravel.json',
-    '/learning/packs/react.json',
-    '/learning/packs/aws.json',
+    '/learning-packs/catalog.json',
+    '/learning-packs/laravel.json',
+    '/learning-packs/react.json',
+    '/learning-packs/aws.json',
     '/learning-offline.html',
 ];
 
@@ -255,10 +255,10 @@ export async function warmLearningOfflineCache() {
 async function hydratePackFromPublicFiles() {
     try {
         const [catalog, laravel, react, aws] = await Promise.all([
-            fetch('/learning/packs/catalog.json').then((r) => r.json()),
-            fetch('/learning/packs/laravel.json').then((r) => r.json()),
-            fetch('/learning/packs/react.json').then((r) => r.json()),
-            fetch('/learning/packs/aws.json').then((r) => r.json()),
+            fetch('/learning-packs/catalog.json').then((r) => r.json()),
+            fetch('/learning-packs/laravel.json').then((r) => r.json()),
+            fetch('/learning-packs/react.json').then((r) => r.json()),
+            fetch('/learning-packs/aws.json').then((r) => r.json()),
         ]);
 
         const questionsByGenre = {
